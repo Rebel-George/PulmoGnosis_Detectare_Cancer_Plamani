@@ -41,6 +41,34 @@ def make_splits(cohort: pd.DataFrame, n_splits: int = 5, seed: int = 42) -> pd.D
     return pd.DataFrame({"patient_id": cohort["patient_id"].values, "fold": folds})
 
 
+def extend_splits(existing: pd.DataFrame, new_patients: pd.DataFrame, n_splits: int = 5, seed: int = 42) -> pd.DataFrame:
+    """Add patients of another dataset to existing folds without moving anyone already assigned.
+
+    `new_patients` needs `patient_id`, `histology` and `source`. They are spread over the folds stratified by
+    histology: each histology is dealt out starting from the fold that has the fewest patients of it so far
+    (ties: the fold with the fewest patients overall). Existing patients keep their fold, so results on the
+    original cohort stay comparable with earlier runs.
+    """
+    rng = np.random.default_rng(seed)
+    out = existing[["patient_id", "fold"]].assign(source=existing["source"] if "source" in existing else "NSCLC-R")
+    new = new_patients.drop_duplicates("patient_id")
+    new = new[~new["patient_id"].isin(out["patient_id"])]
+    counts = np.zeros(n_splits, dtype=int)
+    rows = []
+    for _, group in new.groupby(new["histology"].fillna("unknown"), sort=True):
+        ids = group["patient_id"].to_numpy().copy()
+        rng.shuffle(ids)
+        per_fold = np.zeros(n_splits, dtype=int)
+        source = dict(zip(group["patient_id"], group["source"]))
+        for patient in ids:
+            fold = int(min(range(n_splits), key=lambda f: (per_fold[f], counts[f], f)))
+            per_fold[fold] += 1
+            counts[fold] += 1
+            rows.append((patient, fold, source[patient]))
+    added = pd.DataFrame(rows, columns=["patient_id", "fold", "source"])
+    return pd.concat([out, added], ignore_index=True)
+
+
 def save_splits(splits: pd.DataFrame, path: str | Path = DEFAULT_SPLITS) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

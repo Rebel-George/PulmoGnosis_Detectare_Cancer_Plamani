@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +11,8 @@ import numpy as np
 import pydicom
 import SimpleITK as sitk
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class SeriesInfo:
@@ -17,35 +20,55 @@ class SeriesInfo:
     modality: str
     description: str
     files: list[Path] = field(default_factory=list)
+    study_uid: str = ""
+    frame_of_reference: str = ""  # two series with the same value share one patient coordinate system
+    patient_id: str = ""
 
     @property
     def num_slices(self) -> int:
         return len(self.files)
 
 
+def series_from_header(ds: pydicom.Dataset, path: Path) -> SeriesInfo:
+    return SeriesInfo(
+        uid=str(ds.SeriesInstanceUID),
+        modality=str(getattr(ds, "Modality", "")),
+        description=str(getattr(ds, "SeriesDescription", "")),
+        files=[path],
+        study_uid=str(getattr(ds, "StudyInstanceUID", "")),
+        frame_of_reference=str(getattr(ds, "FrameOfReferenceUID", "")),
+        patient_id=str(getattr(ds, "PatientID", "")),
+    )
+
+
 def scan_folder(root: str | Path) -> list[SeriesInfo]:
     """Group every readable DICOM file under `root` by SeriesInstanceUID.
 
-    Series with fewer than 2 slices (scout images, dose reports) are dropped.
+    Series with fewer than 2 slices (scout images, dose reports) are dropped, and so are images
+    without a position in space (e.g. secondary-capture screenshots). Files that cannot be opened
+    are counted and reported: on Windows, paths over 260 characters fail to open.
     """
     groups: dict[str, SeriesInfo] = {}
+    unreadable = 0
     for path in Path(root).rglob("*"):
         if not path.is_file():
             continue
         try:
             ds = pydicom.dcmread(path, stop_before_pixels=True)
-        except (pydicom.errors.InvalidDicomError, OSError):
+        except pydicom.errors.InvalidDicomError:
+            continue  # not a DICOM file
+        except OSError:
+            unreadable += 1
             continue
         uid = getattr(ds, "SeriesInstanceUID", None)
         if uid is None or "ImagePositionPatient" not in ds:
             continue
         if uid not in groups:
-            groups[uid] = SeriesInfo(
-                uid=uid,
-                modality=str(getattr(ds, "Modality", "")),
-                description=str(getattr(ds, "SeriesDescription", "")),
-            )
+            groups[uid] = series_from_header(ds, path)
+            continue
         groups[uid].files.append(path)
+    if unreadable:
+        logger.warning("%d files under %s could not be opened (very long paths fail on Windows)", unreadable, root)
     return sorted(
         (s for s in groups.values() if s.num_slices >= 2),
         key=lambda s: (s.modality, -s.num_slices),

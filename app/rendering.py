@@ -90,3 +90,20 @@ def patch_figure(ct_patch: np.ndarray, pet_patch: np.ndarray | None, ct_window: 
         ax.set_axis_off()
     fig.tight_layout(pad=0.3)
     return fig
+
+
+def cam_figure(ct_cube_hu: np.ndarray, cam: np.ndarray, ct_window: tuple[float, float], threshold: float = 0.2):
+    """Grad-CAM over the CT cube: the three planes through the cube centre, heat only where the map exceeds `threshold`."""
+    fig, axes = plt.subplots(1, 3, figsize=(9, 3.2))
+    fig.patch.set_alpha(0)
+    mid = ct_cube_hu.shape[0] // 2
+    for ax, plane in zip(axes, PLANES):
+        origin = "upper" if plane == "axial" else "lower"
+        ax.imshow(window(take_slice(ct_cube_hu, plane, mid), *ct_window), cmap="gray", vmin=0, vmax=1,
+                  origin=origin, interpolation="none")
+        heat = np.ma.masked_less(take_slice(cam, plane, mid), threshold)
+        ax.imshow(heat, cmap="jet", vmin=threshold, vmax=1.0, alpha=0.45, origin=origin, interpolation="bilinear")
+        ax.set_title(plane, fontsize=9)
+        ax.set_axis_off()
+    fig.tight_layout(pad=0.3)
+    return fig

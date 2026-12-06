@@ -1,0 +1,134 @@
+{
+  "_comment": "Experiments of Stage 5, run by scripts/run_ablation.py and tabulated by scripts/make_report_tables.py. Every run changes ONE thing relative to its table's reference run. 'args' are scripts/train_multitask.py options; data paths and seeds are added by the runner.",
+  "runs": {
+    "ct_hist": {
+      "short": "CT, MedicalNet (referință)",
+      "change": "3D ResNet-18 preantrenat MedicalNet, doar CT, histologie, BCE, augmentare completă",
+      "args": ["--tasks", "histology", "--shift-mm", "3,6,10,15"]
+    },
+    "ct_random": {
+      "short": "CT, inițializare aleatoare",
+      "change": "fără preantrenare",
+      "args": ["--tasks", "histology", "--pretrained", "none"]
+    },
+    "ct_aug_none": {
+      "short": "CT, fără augmentare",
+      "change": "fără augmentare",
+      "args": ["--tasks", "histology", "--augment", "none"]
+    },
+    "ct_aug_flip": {
+      "short": "CT, doar răsturnare stânga-dreapta",
+      "change": "augmentare redusă",
+      "args": ["--tasks", "histology", "--augment", "flip"]
+    },
+    "ct_focal": {
+      "short": "CT, pierdere focală",
+      "change": "pierdere focală în loc de BCE",
+      "args": ["--tasks", "histology", "--loss", "focal"]
+    },
+    "ct_clinical": {
+      "short": "CT + date clinice",
+      "change": "ramură clinică (vârstă, sex, fumat)",
+      "args": ["--tasks", "histology", "--clinical"]
+    },
+    "ct_multitask": {
+      "short": "CT, multi-sarcină (histologie + EGFR + KRAS)",
+      "change": "trei ieșiri antrenate împreună",
+      "args": ["--tasks", "histology,egfr,kras"]
+    },
+    "all_ctpet": {
+      "short": "CT + PET (toți pacienții, PET lipsă = zero)",
+      "change": "al doilea canal PET, cu eliminare aleatoare a modalității",
+      "args": ["--tasks", "histology", "--pet"]
+    },
+    "pet_ct": {
+      "short": "CT, doar pacienții cu PET (referință)",
+      "change": "același subset ca mai jos, fără canalul PET",
+      "args": ["--tasks", "histology", "--only-with-pet"]
+    },
+    "pet_ctpet": {
+      "short": "CT + PET, doar pacienții cu PET",
+      "change": "canalul PET adăugat",
+      "args": ["--tasks", "histology", "--only-with-pet", "--pet"]
+    },
+    "full": {
+      "short": "CT + PET + date clinice, multi-sarcină",
+      "change": "modelul complet (cel din aplicație)",
+      "args": ["--tasks", "histology,egfr,kras", "--pet", "--clinical", "--final", "--shift-mm", "3,6,10,15"]
+    },
+    "baseline_clinical": {
+      "script": "run_baselines.py",
+      "short": "Doar date clinice (vârstă, sex, fumat)",
+      "change": "regresie logistică, fără imagine",
+      "args": ["--features", "clinical"]
+    },
+    "baseline_size": {
+      "script": "run_baselines.py",
+      "short": "Doar dimensiunea tumorii",
+      "change": "regresie logistică pe extinderea tumorii",
+      "args": ["--features", "size"]
+    },
+    "baseline_size_clinical": {
+      "script": "run_baselines.py",
+      "short": "Dimensiunea tumorii + date clinice",
+      "change": "regresie logistică, fără textura imaginii",
+      "args": ["--features", "size_clinical"]
+    },
+    "baseline_acquisition": {
+      "script": "run_baselines.py",
+      "short": "Doar parametrii de achiziție (grosime felie, rezoluție, sursă)",
+      "change": "verificare de scurtătură: un AUC mult peste 0,5 ar însemna că scanerul prezice histologia",
+      "args": ["--features", "acquisition"]
+    },
+    "ext_lungdx_to_nsclc": {
+      "short": "Extern: Lung-PET-CT-Dx → NSCLC-Radiogenomics",
+      "change": "validare externă a histologiei (necesită --lung-dx-cubes)",
+      "args": ["--mode", "external", "--train-source", "LungDx", "--test-source", "NSCLC-R", "--tasks", "histology"]
+    },
+    "ext_nsclc_to_lungdx": {
+      "short": "Extern: NSCLC-Radiogenomics → Lung-PET-CT-Dx",
+      "change": "validare externă a histologiei (necesită --lung-dx-cubes)",
+      "args": ["--mode", "external", "--train-source", "NSCLC-R", "--test-source", "LungDx", "--tasks", "histology"]
+    }
+  },
+  "tables": {
+    "ablatie_histologie": {
+      "task": "histology",
+      "reference": "ct_hist",
+      "label": "tab:ablatie-histologie",
+      "caption": "Ablație pentru clasificarea histologică (adenocarcinom vs. carcinom scuamos), validare încrucișată la nivel de pacient. Fiecare rând, cu excepția ultimului (modelul complet), schimbă un singur element față de referință; $\\Delta$AUC și $p$ (DeLong) sunt calculate pe pacienții evaluați de ambele rulări.",
+      "runs": ["ct_hist", "ct_random", "ct_aug_none", "ct_aug_flip", "ct_focal", "ct_clinical", "ct_multitask", "all_ctpet", "full"]
+    },
+    "baselines": {
+      "task": "histology",
+      "reference": "ct_hist",
+      "label": "tab:baseline",
+      "caption": "Rețeaua 3D comparată cu modele simple, pe aceiași pacienți și aceleași împărțiri. Rândul „parametri de achiziție” este o verificare de scurtătură: dacă ar fi mult peste 0,5, un model de imagine ar putea învăța scanerul, nu tumora.",
+      "runs": ["ct_hist", "baseline_clinical", "baseline_size", "baseline_size_clinical", "baseline_acquisition"]
+    },
+    "ablatie_pet": {
+      "task": "histology",
+      "reference": "pet_ct",
+      "label": "tab:ablatie-pet",
+      "caption": "Contribuția canalului PET, doar pe pacienții cu examen PET/CT (aceiași pacienți și aceleași împărțiri în ambele rânduri).",
+      "runs": ["pet_ct", "pet_ctpet"]
+    },
+    "ablatie_egfr": {
+      "task": "egfr",
+      "reference": "ct_multitask",
+      "label": "tab:ablatie-egfr",
+      "caption": "Predicția mutației EGFR din imagine (pacienții cu stare EGFR cunoscută).",
+      "runs": ["ct_multitask", "full"]
+    },
+    "ablatie_kras": {
+      "task": "kras",
+      "reference": "ct_multitask",
+      "label": "tab:ablatie-kras",
+      "caption": "Predicția mutației KRAS din imagine (pacienții cu stare KRAS cunoscută).",
+      "runs": ["ct_multitask", "full"]
+    }
+  },
+  "roc": {
+    "histology": ["ct_hist", "ct_random", "ct_clinical", "full"]
+  }
+}

@@ -234,8 +234,23 @@ validare încrucișată în 5 fold-uri la nivel de pacient. Detaliile sunt în r
 Ce am aflat până acum: datele clinice sunt cel mai bun predictor pentru EGFR; imaginea CT are un semnal
 histologic slab, care depinde de țesutul din jurul tumorii și nu de pre-antrenarea rețelei; ajustarea
 fină a rețelei 3D pe ~140 de pacienți nu învață, iar trăsăturile fixe cu un model liniar sunt mai stabile;
-setul Kaggle are 16% din imaginile de test copiate din antrenare. Urmează: registrarea PET, setul
-Lung-PET-CT-Dx, fuziunea A + C și localizarea automată (U-Net pe LIDC-IDRI).
+setul Kaggle are 16% din imaginile de test copiate din antrenare.
+
+### Lab 6: codul e gata, antrenarea încă nu
+
+Pe ramura de lucru Lab 6 sunt implementate, **testate pe date sintetice și pe pacienți reali, dar nerulate la scară**:
+
+- **date**: indexul DICOM pe baza antetelor, registrarea rigidă PET → CT cu control de calitate, cuburile CT + PET pentru
+  NSCLC-Radiogenomics și Lung-PET-CT-Dx, descărcarea selectivă din IDC, importul sigur al arhivei ZIP;
+- **modele**: 3D U-Net pentru localizarea tumorii (preantrenare pe LIDC-IDRI) și clasificatorul 3D multi-sarcină
+  (histologie, EGFR, KRAS; CT + PET + date clinice; pierdere mascată);
+- **evaluare**: validare încrucișată și externă, modele simple de comparație (inclusiv o verificare de scurtătură pe parametrii de achiziție),
+  calibrare, test DeLong, robustețea la deplasarea cubului, Grad-CAM, tabele LaTeX generate din rulări;
+- **aplicație**: folosește modelele exportate (`checkpoints/`) și **doar acolo unde au depășit întâmplarea** în validarea încrucișată
+  (la EGFR/KRAS: și modelul clinic); altfel rămâne modelul mai simplu și o spune.
+
+Procedura pe server: [`notebooks/lab6_jupyterhub.ipynb`](notebooks/lab6_jupyterhub.ipynb), descrisă în [PLAN.md](PLAN.md) §10.5. Până la rularea ei,
+**niciun rezultat nou nu există**: tabelele din raport cu „--" sunt completate din `runs/` abia după rulare.
 
 ---
 
@@ -322,13 +337,17 @@ Rularea testelor:
 pytest
 ```
 
-> Aplicația folosește acum două modele antrenate: **histologia** vine din modelul de imagine C (rulează
-> pe CPU în câteva secunde; la prima rulare descarcă automat greutățile MedicalNet, deci este nevoie de
-> internet), iar **EGFR/KRAS** din modelul clinic A. Localizarea tumorii este încă euristică (punctul cu
-> SUV maxim), ajustabilă manual. Fără `torch`/`monai`, aplicația revine la modelul clinic.
+> Aplicația folosește modelele pe care le găsește: **modelele simple** din `models/` (histologia din modelul de imagine C — rulează
+> pe CPU în câteva secunde, la prima rulare descarcă greutățile MedicalNet, deci e nevoie de internet — și EGFR/KRAS din modelul clinic A)
+> și, dacă există, **U-Net și clasificatorul multi-sarcină** din `checkpoints/` (`unet.pt`, `pulmonet.pt`; butonul „Localizare automată"
+> în pasul 4, Grad-CAM în pasul 5). Fișierele `*.pt` nu intră în git: se aduc de pe server cu `scripts/export_for_app.py --zip`.
+> `python scripts/export_for_app.py` (fără opțiuni) arată ce va folosi aplicația. Fără `torch`/`monai`, aplicația revine la modelul clinic.
 >
-> Antrenarea se face pe GPU, pe JupyterHub-ul facultății, cu notebook-ul
-> `notebooks/etapa2_jupyterhub.ipynb` (descărcarea datelor, cuburile, modelele A, B și C, tabelul de rezultate).
+> Antrenarea se face pe GPU, pe JupyterHub-ul facultății: `notebooks/etapa2_jupyterhub.ipynb` (Etapa 2) și
+> `notebooks/lab6_jupyterhub.ipynb` (Lab 6: date, cuburi CT+PET, U-Net, clasificator, experimente, export).
+>
+> Încărcați doar fișiere `.pt` făcute de voi: sunt citite cu `weights_only=True` (un fișier modificat este refuzat), dar nu aveți de ce să încărcați
+> checkpoint-uri de la necunoscuți.
 
 ---
 

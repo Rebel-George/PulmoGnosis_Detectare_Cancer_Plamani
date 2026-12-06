@@ -110,3 +110,44 @@ def read_seg(path: str | Path, segment_number: int | None = None) -> SegMask:
         bbox_max_mm=hi,
         n_voxels=count,
     )
+
+
+def rasterise_seg(path: str | Path, reference, segment_number: int | None = None, max_z_offset: float = 0.25) -> np.ndarray:
+    """The SEG as a boolean (z, y, x) array on the grid of `reference` (a SimpleITK image, normally the CT it was drawn on).
+
+    Each frame's mask pixels are mapped through patient space onto the reference voxels. This only
+    makes sense when the mask lies on the reference grid (true for the masks of NSCLC-Radiogenomics and
+    LIDC-IDRI); a mask on a different grid raises ValueError instead of leaving holes in the result.
+    """
+    ds = pydicom.dcmread(path)
+    pixels = ds.pixel_array
+    if pixels.ndim == 2:
+        pixels = pixels[None]
+
+    direction = np.array(reference.GetDirection(), dtype=float).reshape(3, 3)  # columns = x, y, z axes of the grid
+    origin = np.array(reference.GetOrigin(), dtype=float)
+    spacing = np.array(reference.GetSpacing(), dtype=float)
+    size_xyz = reference.GetSize()
+    mask = np.zeros(size_xyz[::-1], dtype=bool)
+
+    for frame_pixels, frame in zip(pixels, ds.PerFrameFunctionalGroupsSequence):
+        if segment_number is not None:
+            if int(frame.SegmentIdentificationSequence[0].ReferencedSegmentNumber) != segment_number:
+                continue
+        rows, cols = np.nonzero(frame_pixels)
+        if rows.size == 0:
+            continue
+        position, row_dir, col_dir, row_spacing, col_spacing = _frame_geometry(ds, frame)
+        if abs(col_spacing / spacing[0] - 1) > 0.05 or abs(row_spacing / spacing[1] - 1) > 0.05:
+            raise ValueError(f"SEG pixel size {col_spacing:.3f}×{row_spacing:.3f} mm differs from the reference grid "
+                             f"({spacing[0]:.3f}×{spacing[1]:.3f} mm)")
+        points = position + np.outer(cols * col_spacing, row_dir) + np.outer(rows * row_spacing, col_dir)
+        index = (points - origin) @ direction / spacing  # continuous (x, y, z) voxel index
+        rounded = np.rint(index).astype(int)
+        if np.abs(index[:, 2] - rounded[:, 2]).max() > max_z_offset:
+            raise ValueError("SEG frame does not lie on a slice of the reference CT (different grid or study)")
+        inside = np.all((rounded >= 0) & (rounded < np.array(size_xyz)), axis=1)
+        if not inside.all():
+            raise ValueError("SEG extends outside the reference CT (different grid or study)")
+        mask[rounded[:, 2], rounded[:, 1], rounded[:, 0]] = True
+    return mask
