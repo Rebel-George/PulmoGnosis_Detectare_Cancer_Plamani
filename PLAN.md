@@ -53,7 +53,7 @@ Săptămânile sunt numerotate de la **S1 = 26 oct. – 1 nov. 2026**.
 | **2** | **Lab 3** — S3 (9–15 nov.) | Algoritm inteligent + date puține | 5 | Algoritmul, metodologia experimentală, rezultate | 5 | ✅ Gata (modelele A, B, C pe 40 de pacienți; tag `etapa-2`) |
 | **3** | **Lab 4** — S5 (23–29 nov.) | Algoritm inteligent + date reale / *benchmark* | 5 | Metodologie, rezultate, **comparație cu SOTA** (cele mai bune rezultate publicate) | 5 | 🟡 Parțial: toți pacienții NSCLC-Radiogenomics, sondă liniară, EGFR/KRAS din imagine, verificarea Kaggle, tabel SOTA, modelul C în aplicație (histologie); lipsesc registrarea PET, Lung-PET-CT-Dx, radiomica |
 | **4** | **Lab 5** — S7 (7–13 dec.) | Îmbunătățirea algoritmului | 10 | Îmbunătățirile: metodologie, rezultate, analize comparative | 10 | 🟡 Parțial: 2 îmbunătățiri + ablație cu 4 variante (histologie); lipsesc CT+PET, fuziunea clinică, multi-task, U-Net pe LIDC |
-| **5** | **Lab 6** — ~S11 (4–10 ian.) | Integrarea modelului în aplicație (5) + noi îmbunătățiri (10) + **teaser video** (5) | 20 | Analiza statistică a rezultatelor (10) + slide-uri, draft (10) | 20 | ⬜ |
+| **5** | **Lab 6** — ~S11 (4–10 ian.) | Integrarea modelului în aplicație (5) + noi îmbunătățiri (10) + **teaser video** (5) | 20 | Analiza statistică a rezultatelor (10) + slide-uri, draft (10) | 20 | 🟡 **Codul e gata, antrenarea nu a fost rulată**: pregătirea datelor (inclusiv registrarea PET), U-Net, clasificatorul multi-sarcină, experimentele, DeLong, Grad-CAM, aplicația cu modelele încărcate, notebook-ul `lab6_jupyterhub.ipynb`. Lipsesc: rularea pe server (§10.5), cifrele din raport, video, slide-uri |
 | **6** | **Lab 7** — ~S13 (18–24 ian.) | **Demo cu clienți** = pitch + demo aplicație | 10 | Analiza SWOT și concluzii + slide-uri, versiune finală | 10 | ⬜ |
 | | | **Total aplicație** | **60** | **Total raport** | **55** | |
 
@@ -68,7 +68,12 @@ Săptămânile sunt numerotate de la **S1 = 26 oct. – 1 nov. 2026**.
   sintetică CT + PET scrisă ca DICOM (pentru demo și teste).
 - **Etapa 2 (parțial):** tabelul de cohortă, fold-urile comune (`configs/splits/`), evaluarea (AUC + bootstrap) și
   **modelul A** (regresie logistică clinică → EGFR/KRAS), integrat în aplicație (`models/clinical_lr.json`).
-- **27 de teste** (`pytest`).
+- **Lab 6 (cod gata, neantrenat):** indexul DICOM pe baza antetelor, registrarea rigidă PET → CT, cuburile CT+PET pentru
+  NSCLC-Radiogenomics și Lung-PET-CT-Dx, 3D U-Net (preantrenare LIDC-IDRI), clasificatorul 3D multi-sarcină (CT + PET +
+  date clinice), experimentele și modelele simple de comparație, DeLong, calibrare, Grad-CAM, `TrainedPredictor` în
+  aplicație, exportul modelelor. Detalii în §5.1 și procedura în §10.5.
+- **Teste** (`pytest`): rulează pe date sintetice, iar cele de pe pacienți reali se sar dacă `data/samples/` lipsește
+  (`python scripts/download_test_samples.py`).
 - **Raportul** (`raport_biopsie_virtuala.tex`) cu secțiunile Etapei 1 și cu tabelele de rezultate goale.
 
 ### Ce NU există în repository (se obține local)
@@ -284,22 +289,31 @@ Verificați spațiul cu `df -h ~` și `du -sh ~/pulmognosis_data/*`.
 | `scripts/train_cnn2d.py` | Modelul B: ResNet-18 2D (ImageNet) pe Kaggle |
 | `notebooks/etapa2_jupyterhub.ipynb` | Procedura Etapei 2 pe server (secțiunea 10) |
 | `app/streamlit_app.py`, `app/rendering.py` | Aplicația; vorbește cu modelele **doar** prin `get_predictor()` |
-| `tests/` | Teste pentru intensități, geometrie, serii DICOM, pipeline-ul complet pe fantomă |
+| `tests/` | Teste pentru intensități, geometrie, serii DICOM, pipeline-ul complet pe fantomă, modele, antrenare, aplicație (`AppTest`), notebook |
+| `src/pulmognosis/data/raw_index.py` | Indexul fișierelor DICOM după **antet** (pacient, studiu, serie, modalitate), nu după numele folderelor; memorat în `dicom_index.csv` |
+| `src/pulmognosis/data/lung_pet_ct_dx.py`, `cubes.py` | Casetele SR → centrul tumorii; cubul CT+PET (`Cube`, `build_nsclc_cube`, `build_lung_dx_cube`) cu câmpurile de control al calității |
+| `src/pulmognosis/preprocessing/registration.py` | Registrarea rigidă CT (studiul PET) → CT adnotat; control: corelația locală a CT-urilor în jurul tumorii (praguri euristice) |
+| `src/pulmognosis/classification/multitask.py`, `trainer.py`, `data.py`, `augment.py` | `PulmoNet` (ResNet-18 3D MedicalNet, canal PET, ramură clinică, 3 ieșiri), pierdere mascată, antrenare cu epoci fixe (cap înghețat apoi întregul), validare încrucișată/externă, evaluare cu cubul deplasat |
+| `src/pulmognosis/segmentation/` | 3D U-Net (1,5 mm, patch 96³), antrenare, inferență cu fereastră glisantă, `locate_tumour` |
+| `src/pulmognosis/evaluation/` (adaus) | `delong.py`, `calibration.py` (Platt), `baselines.py`, `report.py` (tabele LaTeX din rulări) |
+| `src/pulmognosis/explain.py`, `inference_trained.py` | Grad-CAM; `TrainedPredictor` (U-Net + clasificator, cu revenire la modelele simple; regula `choose_source`) |
+| `src/pulmognosis/data/bundle.py`, `jobs.py`, `checkpoint_io.py` | Arhivă ZIP: verificare CRC + extragere sigură; joburi în fundal pentru notebook; checkpoint-uri doar cu date simple, citite cu `weights_only=True` |
+| `scripts/` (adaus) | `download_idc.py`, `build_seg_dataset.py`, `train_unet.py`, `train_multitask.py`, `run_ablation.py`, `run_baselines.py`, `make_report_tables.py`, `export_for_app.py`, `make_lab6_notebook.py` |
+| `configs/experiments/ablation.json` | Toate experimentele Etapei 5 (ablatii, modele simple, validare externă) și tabelele rezultate din ele |
+| `notebooks/lab6_jupyterhub.ipynb` | Procedura Lab 6 pe server (§10.5); generat de `scripts/make_lab6_notebook.py` |
 
-### 5.2 Ce trebuie adăugat (unde și cu ce interfață)
+### 5.2 Ce era de adăugat — stare
 
-| Modul | Conținut | Etapa |
-|---|---|---|
-| `scripts/download_batch.py` | Descărcare pe loturi cu ștergerea brutelor (Lung-PET-CT-Dx, LIDC) | 3–4 |
-| `src/pulmognosis/preprocessing/registration.py` | Registrarea CT (studiul PET) → CT diagnostic; aplicarea transformării pe PET | 3 |
-| `src/pulmognosis/data/lung_pet_ct_dx.py` | Casetele PASCAL VOC → caseta 3D → centrul tumorii | 3 |
-| Canalul PET în `scripts/build_cubes.py` | După registrare: `pet` (float16, SUV) în același `.npz` | 3 |
-| `src/pulmognosis/evaluation/` | `delong.py` (test DeLong), `report.py` (tabele LaTeX) | 5 |
-| `src/pulmognosis/classification/` | MLP clinic + fuziune târzie + capete multi-task în `model3d.py`; pierdere mascată | 4 |
-| `src/pulmognosis/segmentation/` | U-Net 3D (antrenare, inferență cu fereastră glisantă) | 4–5 |
-| `src/pulmognosis/explain.py` | Grad-CAM pe clasificator | 5 |
-| `configs/` | YAML pentru experimente + `configs/splits/*.csv` | 2+ |
-| `scripts/download_weights.py` | Descarcă greutățile din GitHub Releases în `checkpoints/` | 3+ |
+| Modul planificat | Stare |
+|---|---|
+| `scripts/download_batch.py` (descărcare pe loturi cu ștergerea brutelor) | Înlocuit de `scripts/download_idc.py` (descărcare selectivă, Lung-Dx în două faze: ~100 GB de serii CT fără casete nu se mai descarcă) și de o celulă opțională de ștergere a brutelor în notebook |
+| `preprocessing/registration.py`, `data/lung_pet_ct_dx.py`, canalul PET în cuburi | ✅ făcut |
+| `evaluation/delong.py`, `report.py` | ✅ făcut (+ `calibration.py`, `baselines.py`) |
+| MLP clinic + fuziune + capete multi-sarcină; pierdere mascată | ✅ făcut în `classification/multitask.py` (MLP clinic **fără** BatchNorm: loturile de 4–8 sunt prea mici) |
+| `segmentation/` (U-Net 3D) | ✅ făcut |
+| `explain.py` (Grad-CAM) | ✅ făcut, afișat în aplicație |
+| `scripts/download_weights.py` | Înlocuit de `scripts/export_for_app.py --zip` (greutățile se mută de pe server pe laptop într-o arhivă; `*.pt` nu intră în git) |
+| YAML pentru experimente | ✅ `configs/experiments/ablation.json` (JSON, nu YAML) |
 
 ### 5.3 Cum intră un model în aplicație
 Aplicația apelează doar `get_predictor()` din `app/streamlit_app.py`, care întoarce un obiect cu:
@@ -397,7 +411,8 @@ baseline-urile și cu literatura; histologia reală intră în aplicație.
 6. **Tabelul SOTA**: rezultatele noastre vs. baseline-uri vs. cifrele publicate în lucrările din *related work*
    (aceeași sarcină, același set dacă se poate; diferențele de protocol menționate).
 7. **Aplicația v1**: `TrainedPredictor.predict` folosește clasificatorul pentru histologie (și EGFR/KRAS dacă
-   bate modelul A; altfel rămâne modelul A, cu explicație). Greutățile → GitHub Releases + `download_weights.py`.
+   bate modelul A; altfel rămâne modelul A, cu explicație). Greutățile se mută de pe server pe laptop cu
+   `scripts/export_for_app.py --zip` (nu prin GitHub Releases).
    Localizarea rămâne euristică/manuală ⇒ în aplicație se spune că cubul e centrat de utilizator.
 8. **Raport**: datele complete, registrarea (cu câți pacienți au reușit), rezultatele cu IÎ, tabelul SOTA.
 9. Tag `etapa-3`.
@@ -473,6 +488,20 @@ teaser video, slide-uri draft.
 7. **Slide-uri draft (10 p):** problemă, soluție, date, arhitectură, rezultate (tabel + ROC), demo, limitări.
 8. **Raport:** analiza statistică, îmbunătățirile noi, validarea externă.
 9. Tag `etapa-5`.
+
+**Stare de implementare (codul e scris și testat pe date sintetice și pe 3 pacienți reali; NIMIC nu e antrenat încă):**
+
+| Sarcină | Unde | Ce rămâne |
+|---|---|---|
+| 1. U-Net | `scripts/train_unet.py`: preantrenare LIDC-IDRI, valid. încrucișată pe NSCLC (Dice, detecție pe CT-ul întreg), model final | de rulat pe server (§10.5, pas 8) |
+| 2. Integrare | `TrainedPredictor`; butonul „Localizare automată" în pasul 4; centrul se poate încă corecta manual | — |
+| 3. Îmbunătățiri | validare externă (`ext_*` în `ablation.json`); impactul localizării automate (`--shift-mm`: aceiași pacienți nevăzuți, cubul deplasat cu 3–15 mm, fără reantrenare); Grad-CAM în aplicație | de rulat |
+| 4. Statistică | IÎ bootstrap, DeLong, ROC, calibrare Platt, baseline-uri (clinic, dimensiune, **parametri de achiziție** = verificare de scurtătură); tabele LaTeX generate din rulări (`make_report_tables.py`) | de rulat; cifrele se copiază în raport |
+| 5. Aplicația finală | un rezultat din imagine e folosit doar dacă IÎ 95% al AUC-ului din valid. încrucișată e peste 0,5 (și la EGFR/KRAS dacă bate modelul A); altfel rămâne modelul mai simplu, cu sursa afișată | — |
+| 6–7. Video, slide-uri | — | **de făcut manual** |
+| 8. Raport | metodologia e în `raport_biopsie_virtuala.tex`; tabelele cu `--` se completează din rulări | după rulare |
+
+**De știut despre date:** pacientul demo R01-080 are o tumoră part-solidă (HU ≈ −540) **fără captație FDG** (SUV ≈ 0,6 în centru, fundalul pulmonar fiind 0,5): în demo, PET-ul nu arată nimic la tumoră, ceea ce este corect, nu o eroare de aliniere (corelația CT locală după registrare: 0,78).
 
 **Gata când:**
 - [ ] aplicația rulează pipeline-ul complet pe un pacient nou, fără adnotări (5p);
@@ -625,3 +654,34 @@ pacienți/pozitivi pe fold), `oof.csv` (predicțiile *out-of-fold*), `history.js
   (fără cotă personală), deci spațiul liber se poate micșora între rulări.
 - Notebook-ul de pe server își salvează rezultatele în fișier; înainte de `git pull` pe server rulați
   `git checkout -- notebooks/` (rezultatele importante sunt deja în `runs/` și `logs/`).
+
+### 10.5 Lab 6: `notebooks/lab6_jupyterhub.ipynb`
+
+Același flux ca la Etapa 2 (cod pe laptop → GitHub → `git pull` pe server). Pregătiri: ramura cu codul Lab 6 trebuie publicată
+pe GitHub (`git push`), iar în notebook `BRANCH` = numele ei; kernel-ul `venv`. **Toate celulele sunt Python simplu** (fără `!`),
+iar pașii lungi pornesc în fundal cu jurnal în `logs/` și se pot relua.
+
+| Pas | Ce face | Ce verificați |
+|---|---|---|
+| 0–3 | căi, mediu, reguli git, versiunea codului | `torch` vede GPU-ul; commit-ul afișat |
+| 4a | **IDC**: `--dry-run` cu dimensiunile, apoi descărcarea în fundal (NSCLC, Lung-Dx în două faze, LIDC) | spațiul liber (`/bigdata` e comun) |
+| 4b | **ZIP de pe Drive**: `gdown` reluabil → verificare CRC → extragere sigură → analiza conținutului (ce este și ce script urmează) | `ARHIVA OK`; analiza spune dacă sunt DICOM, cuburi `.npz`, volume sau doar imagini 2D |
+| 5 | metadate TCIA, cohortă, modelul A, fold-urile combinate (din repository) | aceleași cifre ca în §3.2 |
+| 6–7 | cuburile CT+PET (cu registrare) + **verificare vizuală obligatorie** + tabelul de control | tumora în centru; `pet_status`; corelația locală înainte/după registrare |
+| 8 | volumele de segmentare, test rapid U-Net, apoi U-Net complet (LIDC → NSCLC, valid. încrucișată, model final) | testul trece; Dice și detecția în `runs/unet/metrics.json` |
+| 9 | test rapid al clasificatorului (60 pacienți, 3 epoci), apoi **toate experimentele** (`run_ablation.py`: referință, ablații, modele simple, validare externă, modelul complet) | testul trece; progresul pe rulare |
+| 10 | tabelele LaTeX și ROC (`report_generated/`) | rândurile cu `--` = rulări lipsă |
+| 11 | `export_for_app.py` + arhiva de rezultate | raportul „ce va folosi aplicația" |
+
+**Ce rămâne în mâinile voastre:**
+- **Dacă arhiva ZIP nu e DICOM** (de ex. doar cuburi `.npz`, fără PET sau fără centrele de adnotare), notebook-ul o spune; U-Net și
+  localizarea automată au nevoie de CT-ul întreg + mască (volume), nu doar de cuburi. În acest caz se folosește ruta IDC pentru ce lipsește.
+- **Pragurile registrării** (corelație locală ≥ 0,40, câștig ≥ 0,20, rotație ≤ 25°) sunt euristice: se ajustează **doar** după pozele de control de la
+  pasul 7, înainte de orice rezultat de clasificare. Dacă le schimbați, reconstruiți cuburile (`--overwrite`).
+- **Pacienții demo** (`R01-080`, `R01-007`) sunt excluși din tot (`EXCLUDE`); nu schimbați asta.
+- **Rezultatele se raportează așa cum ies**: dacă rețeaua nu bate modelele simple, sau dacă verificarea de scurtătură (parametrii de achiziție) iese mult
+  peste 0,5, se scrie asta. Aplicația va folosi automat modelul mai simplu și va spune de ce.
+- Memoria GPU: la nevoie `--batch-size` mai mic (clasificator) sau `--patch 64` (U-Net) prin `EXTRA` / argumentele scriptului.
+
+După rulare, pe laptop: `git pull`, despachetați `pulmognosis_modele.zip` în rădăcina repository-ului, `python scripts/export_for_app.py`
+(fără opțiuni) arată ce folosește aplicația, apoi `streamlit run app/streamlit_app.py`.

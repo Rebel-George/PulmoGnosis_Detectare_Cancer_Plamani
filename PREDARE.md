@@ -20,6 +20,7 @@ cap-coadă pe pacienți reali, cu modele antrenate.
 | **Modelul C** — 3D ResNet-18 MedicalNet fix + regresie logistică → adenocarcinom vs. scuamos | `models/histology_probe.json` | AUC 0,64 (0,53–0,74); EGFR/KRAS din imagine ≈ 0,5 |
 | Preprocesare (HU, SUV, cuburi 128³ de 0,75 mm) + 39 de teste | `src/pulmognosis/`, `tests/` | toate testele trec |
 | Notebook-ul de pe server (descărcare, cuburi, antrenare, tabel) | `notebooks/etapa2_jupyterhub.ipynb` | rulat cap-coadă |
+| **Lab 6** (cod gata, **neantrenat**): registrare PET → CT, cuburi CT+PET (NSCLC + Lung-PET-CT-Dx), U-Net, clasificator multi-sarcină, experimente + baseline-uri + DeLong, Grad-CAM, aplicația cu modelele încărcate, export | `src/pulmognosis/`, `scripts/`, `configs/experiments/`, `notebooks/lab6_jupyterhub.ipynb` | testat pe date sintetice și pe 3 pacienți reali; **rularea pe server nu s-a făcut** |
 | Raportul tehnic, organizat pe etapele de laborator 2, 3, 4 | `raport_biopsie_virtuala.tex` / `.pdf` | 17 pagini, se compilează curat |
 
 Toate AUC-urile vin din validare încrucișată în 5 fold-uri la nivel de pacient (aceleași fold-uri
@@ -129,18 +130,18 @@ pacienți): `python scripts/probe_model3d.py --cubes <cuburi> --out runs/model_c
 
 ## 5. Ce urmează (în ordine)
 
-1. **Registrarea PET pe CT** (SimpleITK, rigid, Mattes MI), verificată vizual pe toți pacienții; apoi
-   cuburi CT + PET și modelul C pe două canale.
-2. **Lung-PET-CT-Dx** (355 de pacienți cu histologie): mai multe date pentru histologie și validare
-   externă (antrenare pe un set, test pe celălalt). Atenție: carcinomul cu celule mici există doar
-   aici, deci un model poate învăța spitalul în loc de clasă.
-3. **Baseline-uri lipsă:** radiomică (PyRadiomics pe masca SEG + regresie logistică) și un model
-   clinic pentru histologie, pe aceiași pacienți și aceleași fold-uri.
-4. **Fuziunea A + C** (imagine + date clinice) și, ulterior, antrenarea multi-task.
-5. **Localizarea automată:** U-Net 3D antrenat pe LIDC-IDRI, ca aplicația să nu mai depindă de masca
-   radiologului.
-6. **Grad-CAM** în aplicație, **testul DeLong** între variante, apoi etapele 5–6 (video, slide-uri,
-   SWOT, concluzii). Bifele pe etape sunt în PLAN.md.
+Codul pentru Lab 6 e scris și testat; ce rămâne este de **rulat**, nu de scris:
+
+1. **Pe server**, cu `notebooks/lab6_jupyterhub.ipynb` (procedura: [PLAN.md §10.5](PLAN.md)): datele (IDC sau arhiva ZIP), cuburile CT+PET,
+   **verificarea vizuală a registrării**, U-Net, testele rapide, apoi experimentele complete (`run_ablation.py`).
+2. `scripts/make_report_tables.py` → tabelele din `report_generated/` apar în raport (raportul compilează și fără ele: arată TODO acolo).
+3. `scripts/export_for_app.py --zip` pe server, apoi pe laptop: despachetat în rădăcina repository-ului; aplicația folosește modelele doar
+   unde au depășit întâmplarea în validarea încrucișată.
+4. **De făcut manual:** video teaser, slide-uri, draft (Lab 6), apoi Lab 7 (pitch, SWOT, concluzii).
+5. **Neimplementat, opțional:** baseline radiomic (PyRadiomics pe masca SEG).
+
+Capcană nouă: pacientul demo **R01-080 are o tumoră part-solidă fără captație FDG** (SUV ≈ 0,6 în centru): PET-ul nu arată nimic acolo,
+ceea ce e corect, nu o eroare de aliniere (corelația CT locală după registrare: 0,78).
 
 Regulile de lucru (împărțire pe pacienți, statistici doar pe fold-ul de antrenare, intervale de
 încredere, ablații, seed fix) sunt în [PLAN.md, secțiunea 4](PLAN.md). Numerele din raport trebuie
