@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from pulmognosis.checkpoint_io import load_checkpoint_file, plain
 from pulmognosis.classification.augment import augment_batch
 from pulmognosis.classification.data import ClinicalScaler, task_arrays
 from pulmognosis.classification.multitask import (TASKS, PulmoNet, batchnorm_to_eval, drop_pet, masked_multitask_loss,
@@ -295,20 +296,22 @@ def save_checkpoint(path: str | Path, model: PulmoNet, scaler: ClinicalScaler, c
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
         "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
-        "architecture": {"in_channels": model.in_channels, "use_clinical": model.use_clinical, "tasks": list(model.tasks)},
-        "config": cfg.as_dict(),
-        "clinical_scaler": {"age_mean": scaler.age_mean, "age_std": scaler.age_std},
-        "calibrators": {t: c.to_dict() for t, c in calibrators.items()},
-        "cv": cv,
-        "patients": {t: {"patients": int(train_rows[t].notna().sum()), "positives": int((train_rows[t] == 1).sum())} for t in cfg.tasks},
-        "sources": sorted(train_rows["source"].unique().tolist()),
+        **plain({
+            "architecture": {"in_channels": model.in_channels, "use_clinical": model.use_clinical, "tasks": list(model.tasks)},
+            "config": cfg.as_dict(),
+            "clinical_scaler": {"age_mean": scaler.age_mean, "age_std": scaler.age_std},
+            "calibrators": {t: c.to_dict() for t, c in calibrators.items()},
+            "cv": cv,
+            "patients": {t: {"patients": int(train_rows[t].notna().sum()), "positives": int((train_rows[t] == 1).sum())} for t in cfg.tasks},
+            "sources": sorted(train_rows["source"].unique().tolist()),
+        }),
     }, path)
     return path
 
 
 def load_checkpoint(path: str | Path, device: torch.device | str = "cpu") -> tuple[PulmoNet, dict]:
     """The model (pretrained weights are not downloaded: the checkpoint holds the trained ones) and its metadata."""
-    blob = torch.load(path, map_location=device, weights_only=False)
+    blob = load_checkpoint_file(path, device)
     arch = blob["architecture"]
     model = PulmoNet(arch["in_channels"], pretrained="none", use_clinical=arch["use_clinical"], tasks=tuple(arch["tasks"]),
                      dropout=blob["config"].get("dropout", 0.3))

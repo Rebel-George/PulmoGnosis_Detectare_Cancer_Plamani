@@ -20,6 +20,7 @@ from pulmognosis.data.dicom import SeriesInfo, pick_series, scan_folder
 from pulmognosis.data.synthetic import write_demo_case
 from pulmognosis.inference import (ClinicalPredictor, HistologyProbe, ImagePredictor, PlaceholderPredictor, Predictor,
                                    seg_localisation)
+from pulmognosis.inference_trained import PulmoNetClassifier, TrainedPredictor, UNetLocaliser, discover_models
 from pulmognosis.pipeline import (
     MODEL_PATCH_MM,
     MODEL_PATCH_SIZE,
@@ -32,7 +33,7 @@ from pulmognosis.pipeline import (
 )
 from pulmognosis.preprocessing.intensity import WINDOWS
 from pulmognosis.preprocessing.spatial import to_array
-from rendering import PLANES, patch_figure, slice_figure
+from rendering import PLANES, cam_figure, patch_figure, slice_figure
 
 STEPS = (
     "1 · Încărcare",
@@ -42,8 +43,7 @@ STEPS = (
     "5 · Rezultate",
 )
 WINDOW_LABELS = {"Plămân": WINDOWS["lung"], "Mediastin": WINDOWS["mediastinum"]}
-CLINICAL_MODEL = Path(__file__).resolve().parents[1] / "models" / "clinical_lr.json"
-HISTOLOGY_MODEL = Path(__file__).resolve().parents[1] / "models" / "histology_probe.json"
+ROOT = Path(__file__).resolve().parents[1]
 
 st.set_page_config(page_title="PulmoGnosis", page_icon="🫁", layout="wide")
 
@@ -61,14 +61,24 @@ def _torch_available() -> bool:
 
 @st.cache_resource
 def get_predictor() -> Predictor:
-    # Model A (clinical) + Model C (image, histology) when both are exported and torch is installed;
-    # Model A alone otherwise; the placeholder when nothing is exported.
-    if CLINICAL_MODEL.exists():
-        clinical = ClinicalPredictor.from_file(CLINICAL_MODEL)
-        if HISTOLOGY_MODEL.exists() and _torch_available():
-            return ImagePredictor(clinical.model, HistologyProbe.from_file(HISTOLOGY_MODEL))
+    """The best predictor the exported model files allow, most capable first:
+    U-Net localiser and / or multi-task classifier (checkpoints/) → clinical A + histology probe C (models/) →
+    clinical A alone → the placeholder. Anything missing just falls back one level."""
+    found = discover_models(ROOT)
+    if "clinical" not in found:
+        return PlaceholderPredictor()
+    clinical = ClinicalPredictor.from_file(found["clinical"])
+    if not _torch_available():
         return clinical
-    return PlaceholderPredictor()
+    probe = HistologyProbe.from_file(found["probe"]) if "probe" in found else None
+    if "localiser" in found or "classifier" in found:
+        return TrainedPredictor(
+            clinical.model,
+            UNetLocaliser(found["localiser"]) if "localiser" in found else None,
+            PulmoNetClassifier(found["classifier"]) if "classifier" in found else None,
+            probe,
+        )
+    return ImagePredictor(clinical.model, probe) if probe else clinical
 
 
 def reset_from(step: str) -> None:
@@ -269,16 +279,33 @@ def step_localise() -> None:
     ct, pet = st.session_state.ct, st.session_state.pet
     case = st.session_state.case
     predictor = get_predictor()
+    automatic = isinstance(predictor, TrainedPredictor) and predictor.can_localise_automatically()
 
     if "location" not in st.session_state:
-        st.session_state.location = st.session_state.get("seg_location") or predictor.localise(st.session_state.case)
+        seg = st.session_state.get("seg_location")
+        # Starting point: the radiologist's mask when the folder has one; otherwise a quick heuristic (the U-Net,
+        # which is slow on a CPU, only runs when the button below is pressed).
+        st.session_state.location = seg or PlaceholderPredictor().localise(case)
     loc = st.session_state.location
 
+    if automatic:
+        left, right = st.columns([1, 2])
+        if left.button("Localizare automată (3D U-Net)", type="primary"):
+            with st.spinner("U-Net caută tumora în tot CT-ul (poate dura câteva minute pe CPU)…"):
+                st.session_state.location = predictor.localise(case)
+            st.session_state.pop("patch_cache", None)
+            st.rerun()
+        right.caption("Model: " + predictor.localiser.source())
+
     st.write(
-        f"Metodă: **{loc.method}**. În versiunea finală, această etapă va fi făcută de modelul 3D U-Net (Etapa 1 a pipeline-ului). "
-        f"Puteți ajusta manual centrul; caseta arată cubul de {MODEL_PATCH_MM:.0f} mm trimis clasificatorului "
+        f"Metodă: **{loc.method}**. "
+        + ("" if automatic else "În versiunea finală, această etapă va fi făcută de modelul 3D U-Net (nu este antrenat încă). ")
+        + f"Puteți ajusta manual centrul; caseta arată cubul de {MODEL_PATCH_MM:.0f} mm trimis clasificatorului "
         f"({MODEL_PATCH_SIZE}³ voxeli de {MODEL_SPACING_MM} mm)."
     )
+    if loc.details and not loc.details.get("confident", True):
+        st.warning(f"U-Net nu a găsit nicio regiune cu probabilitate peste 50% (maximul: {loc.details['peak_probability']:.0%}). "
+                   "Punctul propus este doar cel mai probabil; verificați-l în imagine și corectați-l manual.")
 
     z0, y0, x0 = loc.center_zyx
     c1, c2, c3 = st.columns(3)
@@ -351,7 +378,16 @@ def step_results() -> None:
         st.caption("EGFR: candidat pentru terapie țintită cu inhibitori de tirozin-kinază. KRAS: candidat pentru inhibitori KRAS.")
 
     st.subheader("Hartă de atenție (Grad-CAM)")
-    st.info("Va fi disponibilă după antrenarea clasificatorului (Etapa 5 a proiectului).")
+    cam = prediction.extras.get("cam")
+    if cam is not None:
+        st.caption("Zonele din cubul trimis clasificatorului care au împins predicția spre tipul histologic afișat (scuamos). "
+                   "Dacă harta nu cade pe tumoră, rezultatul nu trebuie întemeiat pe ea.")
+        fig = cam_figure(prediction.extras["cube_ct"], cam, WINDOWS["lung"])
+        st.pyplot(fig, width="content")
+        plt.close(fig)
+    else:
+        st.info("Grad-CAM este disponibilă doar când rezultatul vine din clasificatorul de imagine multi-sarcină "
+                "(checkpoints/pulmonet.pt), nu din modelele mai simple.")
 
     clinical = st.session_state.clinical
     with st.expander("Datele folosite"):
@@ -382,7 +418,13 @@ with st.sidebar:
     st.divider()
     progress = st.container()
     st.divider()
-    if isinstance(get_predictor(), ImagePredictor):
+    predictor_now = get_predictor()
+    if isinstance(predictor_now, TrainedPredictor):
+        parts = ["clasificator de imagine multi-sarcină" if predictor_now.classifier else None,
+                 "localizare 3D U-Net" if predictor_now.localiser else None,
+                 "model clinic A", "sondă de histologie C" if predictor_now.probe else None]
+        st.caption("Modele încărcate: " + ", ".join(p for p in parts if p) + ".")
+    elif isinstance(predictor_now, ImagePredictor):
         st.caption("Versiune de lucru: histologia din modelul de imagine C, EGFR/KRAS din modelul clinic A; "
                    "localizarea tumorii este încă euristică.")
     else:

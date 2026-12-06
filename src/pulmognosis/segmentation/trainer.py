@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from pulmognosis.checkpoint_io import load_checkpoint_file, plain
 from pulmognosis.segmentation.unet import (CHANNELS, PATCH, SPACING_MM, Volume, augment_patch, build_unet, centre_error_mm,
                                            dice, locate_tumour, predict_probability, sample_patch)
 
@@ -112,13 +113,13 @@ def summarise_segmentation(results: pd.DataFrame) -> dict:
 def save_unet(path: str | Path, model: torch.nn.Module, cfg: SegConfig, extra: dict | None = None) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()}, "config": cfg.as_dict(),
-                "spacing": SPACING_MM, **(extra or {})}, path)
+    torch.save({"state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+                **plain({"config": cfg.as_dict(), "spacing": SPACING_MM, **(extra or {})})}, path)
     return path
 
 
 def load_unet(path: str | Path, device: torch.device | str = "cpu") -> tuple[torch.nn.Module, dict]:
-    blob = torch.load(path, map_location=device, weights_only=False)
+    blob = load_checkpoint_file(path, device)
     model = build_unet(tuple(blob["config"]["channels"]))
     model.load_state_dict(blob["state_dict"])
     return model.to(device).eval(), blob

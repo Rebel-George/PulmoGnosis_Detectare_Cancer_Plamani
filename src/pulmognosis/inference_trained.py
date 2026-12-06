@@ -252,3 +252,36 @@ def discover_models(root: str | Path) -> dict[str, Path]:
                 found[key] = root / rel
                 break
     return found
+
+
+def describe_models(root: str | Path) -> list[str]:
+    """What the app will do with the model files under `root`, one line per output (for a check before a demo)."""
+    found = discover_models(root)
+    lines = []
+    if "clinical" not in found:
+        return ["models/clinical_lr.json is missing: the app runs on placeholder values only."]
+    clinical = ClinicalPredictor.from_file(found["clinical"]).model
+    lines.append("EGFR / KRAS: clinical model A (age, sex, smoking)")
+    if "localiser" in found:
+        loc = UNetLocaliser(found["localiser"])
+        lines.append("Tumour localisation: " + loc.source() + " (button in step 4)")
+    else:
+        lines.append("Tumour localisation: PET hotspot / manual (no checkpoints/unet.pt)")
+    if "classifier" in found:
+        clf = PulmoNetClassifier(found["classifier"])
+        for task in clf.tasks:
+            cv = clf.cv(task)
+            baseline = None
+            if task in ("egfr", "kras"):
+                auc = clinical.cv_auc.get(task)
+                baseline = auc[0] if auc else None
+            used = choose_source(task, cv, baseline)
+            result = f"CV AUC {cv['auc']:.2f} (95% CI {cv['auc_ci95'][0]:.2f}-{cv['auc_ci95'][1]:.2f})" if cv and "auc" in cv else "no CV result in the checkpoint"
+            reason = "" if used else (" (lower CI end <= 0.5)" if cv and "auc" in cv and cv["auc_ci95"][0] <= 0.5 else
+                                      f" (not above the clinical model's {baseline:.2f})" if baseline is not None and cv and "auc" in cv and cv["auc"] < baseline else "")
+            lines.append(f"{task}: {'USED' if used else 'NOT used'} from the image classifier — {result}{reason}")
+    elif "probe" in found:
+        lines.append("Histology: linear probe on frozen MedicalNet features (Model C)")
+    else:
+        lines.append("Histology: placeholder (no classifier and no probe)")
+    return lines
