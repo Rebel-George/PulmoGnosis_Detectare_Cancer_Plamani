@@ -91,8 +91,9 @@ def select_lung_dx_images(index: pd.DataFrame, annotated_ct_series: set[str], hi
     """Phase 2: the CT series the reports refer to, the PET of the same patients and the CT of the PET's study.
 
     The last one is what the PET is registered with when the diagnostic CT is a different study.
-    With `only_with_pet` (default) patients without a PET are skipped: the CT-only patients are 2.6 times as
-    many but their CT series are 30 times the PET's size, and the PET-based experiments need the PET.
+    With `only_with_pet` (default) patients without a PET are skipped. That is a pure saving of disk: for adenocarcinoma and
+    squamous the 188 patients without PET would add at most about 13 GB (one annotated CT each) to the 124 with PET, and 32 of the
+    61 squamous patients are among them, so the scripts offer `--include-no-pet` and the Lab 6 notebook turns it on.
     Series are dropped that are neither: other reconstructions of the same exam are not needed.
     """
     r = lung_dx_rows(index, histologies, patients)

@@ -72,6 +72,7 @@ EXCLUDE = "R01-080,R01-007"    # pacienții aplicației demo: ținuți în afara
 SEEDS = "42,43,44"             # rulări repetate; rezultatul principal e media predicțiilor lor
 LIDC_PATIENTS = 250            # pacienți LIDC-IDRI pentru preantrenarea U-Net
 WORKERS = 4                    # pacienți construiți în paralel la cuburi
+INCLUDE_NO_PET = True          # Lung-Dx: și pacienții fără PET (+188 pacienți, cel mult ~13 GB; fără ei lipsesc 32 din cei 61 scuamoși)
 BRANCH = ""                    # gol = rămâneți pe ramura curentă a clonei
 UNET_EXTRA = []                # opțiuni suplimentare pentru U-Net, de ex. ["--patch", "64"] dacă memoria GPU nu ajunge
 
@@ -90,7 +91,10 @@ print("Repository:", REPO)
 print("Date:      ", DATA)
 free = shutil.disk_usage(DATA).free / 1e9
 print(f"Spațiu liber pe disc: {free:.0f} GB (o cotă pe utilizator poate fi mai mică)")
-jobs.run("nvidia-smi --query-gpu=name,memory.total --format=csv")
+cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+ram_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9 if hasattr(os, "sysconf") else float("nan")
+print(f"Procesoare permise contului: {cpus} | RAM: {ram_gb:.0f} GB (verificați că e mașina aleasă la login)")
+jobs.run("nvidia-smi --query-gpu=name,memory.total,memory.used,utilization.gpu --format=csv")
 """)
 
 md("""
@@ -169,6 +173,8 @@ for dataset in ("nsclc", "lung_dx", "lidc"):
     args = ["scripts/download_idc.py", "--dataset", dataset, "--out", str(RAW[dataset]), "--dry-run"]
     if dataset == "lidc":
         args += ["--lidc-patients", str(LIDC_PATIENTS)]
+    if dataset == "lung_dx" and INCLUDE_NO_PET:
+        args += ["--include-no-pet"]
     jobs.run(py(*args), tail_lines=14)
 print(f"\\nSpațiu liber: {shutil.disk_usage(DATA).free / 1e9:.0f} GB")
 """)
@@ -186,6 +192,8 @@ else:
         args = ["scripts/download_idc.py", "--dataset", dataset, "--out", str(RAW[dataset])]
         if dataset == "lidc":
             args += ["--lidc-patients", str(LIDC_PATIENTS)]
+        if dataset == "lung_dx" and INCLUDE_NO_PET:
+            args += ["--include-no-pet"]
         parts.append(py(*args))
     print("Descărcarea a pornit." if jobs.start("download", "; ".join(parts), LOGS, cwd=REPO) else "Descărcarea rulează deja.")
 """)
@@ -309,7 +317,7 @@ desenată → centrul tumorii → cubul. PET-ul: dacă e în același sistem de 
 dacă înregistrarea nu trece controlul de calitate, cubul rămâne fără PET (`has_pet = False`), nu cu un PET nealiniat.
 """)
 code("""
-THREADS = max(1, (os.cpu_count() or 4) // (WORKERS * 2))    # fire ITK pe lucrător: două seturi pot rula în același timp
+THREADS = max(1, cpus // (WORKERS * 2))    # fire ITK pe lucrător; `cpus` = procesoarele permise contului, nu ale întregii mașini
 for name, raw, out, dataset in [("cubes_nsclc", RAW["nsclc"], NSCLC_CUBES, "nsclc"),
                                 ("cubes_lung_dx", RAW["lung_dx"], LUNGDX_CUBES, "lung_dx")]:
     if not raw.exists():
