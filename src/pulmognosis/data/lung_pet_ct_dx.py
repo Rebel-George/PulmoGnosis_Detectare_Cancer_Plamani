@@ -104,6 +104,20 @@ def read_box_report(path: str | Path) -> BoxReport:
     return BoxReport(Path(path), str(getattr(ds, "PatientID", "")), evidence[0], boxes)
 
 
+def referenced_ct_series(folder: str | Path) -> tuple[set[str], dict[str, str]]:
+    """CT series UIDs referred to by the tumour-box reports found under `folder` (any layout), and the reports
+    that could not be read as {path: reason}. Used between the two download phases."""
+    uids, unreadable = set(), {}
+    for path in sorted(Path(folder).expanduser().rglob("*.dcm")):
+        try:
+            if pydicom.dcmread(path, stop_before_pixels=True, specific_tags=["Modality"]).get("Modality") != "SR":
+                continue  # an image slice of a CT or PET series downloaded in phase 2
+            uids.add(read_box_report(path).ct_series_uid)
+        except Exception as exc:
+            unreadable[str(path)] = f"{type(exc).__name__}: {exc}"
+    return uids, unreadable
+
+
 def box_in_mm(report: BoxReport, ct: SeriesInfo) -> tuple[np.ndarray, np.ndarray]:
     """Centre and extent (x, y, z in mm) of the 3D box made by stacking the report's rectangles.
 

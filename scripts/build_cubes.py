@@ -24,21 +24,9 @@ import pandas as pd
 
 from pulmognosis.data.cubes import Cube, build_lung_dx_cube, build_nsclc_cube, cube_figure
 from pulmognosis.data.lung_pet_ct_dx import choose_report, histology_from_finding, histology_from_id, read_box_report
-from pulmognosis.data.raw_index import load_or_build_index, patient_objects, patient_series
+from pulmognosis.data.raw_index import (annotated_patients, load_or_build_index, original_seg_paths, patient_objects,
+                                        patient_series)
 from pulmognosis.data.seg import read_seg
-
-
-def original_seg_paths(index: pd.DataFrame, patient_id: str) -> list[str]:
-    """The radiologists' SEG files of a patient (AI-generated 'AIMI ...' masks are not tumour annotations)."""
-    segs = patient_objects(index, patient_id, "SEG")
-    return list(segs.loc[~segs["description"].str.upper().str.startswith("AIMI"), "path"])
-
-
-def annotated_patients(index: pd.DataFrame, dataset: str) -> list[str]:
-    """Patients that carry the annotation the dataset's cubes are centred on."""
-    if dataset == "nsclc":
-        return sorted(p for p in index.loc[index["modality"] == "SEG", "patient_id"].unique() if original_seg_paths(index, p))
-    return sorted(index.loc[index["modality"] == "SR", "patient_id"].unique())
 
 
 def build_patient(index: pd.DataFrame, patient_id: str, dataset: str, with_pet: bool = True) -> Cube:

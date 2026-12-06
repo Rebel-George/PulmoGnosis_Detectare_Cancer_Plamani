@@ -99,3 +99,17 @@ def patient_series(index: pd.DataFrame, patient_id: str) -> list[SeriesInfo]:
 def patient_objects(index: pd.DataFrame, patient_id: str, modality: str) -> pd.DataFrame:
     """Rows of the non-image objects (SEG, SR) of one patient."""
     return index[(index["patient_id"] == patient_id) & (index["modality"] == modality)]
+
+
+def original_seg_paths(index: pd.DataFrame, patient_id: str) -> list[str]:
+    """The radiologists' SEG files of a patient (AI-generated 'AIMI ...' masks are not tumour annotations)."""
+    segs = patient_objects(index, patient_id, "SEG")
+    return list(segs.loc[~segs["description"].str.upper().str.startswith("AIMI"), "path"])
+
+
+def annotated_patients(index: pd.DataFrame, dataset: str) -> list[str]:
+    """Patients that carry the annotation the dataset's cubes are centred on: a SEG mask (dataset 'nsclc')
+    or SR tumour boxes (dataset 'lung_dx')."""
+    if dataset == "nsclc":
+        return sorted(p for p in index.loc[index["modality"] == "SEG", "patient_id"].unique() if original_seg_paths(index, p))
+    return sorted(index.loc[index["modality"] == "SR", "patient_id"].unique())
