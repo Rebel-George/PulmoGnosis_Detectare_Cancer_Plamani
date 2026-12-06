@@ -17,7 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from pulmognosis.evaluation.report import ablation_table, auc_table, load_run, save_roc_figure, segmentation_table  # noqa: E402
+from pulmognosis.evaluation.report import (ablation_table, auc_table, load_run, robustness_table, save_roc_figure,  # noqa: E402
+                                           segmentation_table)
 from run_ablation import load_experiments  # noqa: E402
 
 EXTERNAL = [("ext_lungdx_to_nsclc", "Antrenare Lung-PET-CT-Dx, test NSCLC-Radiogenomics"),
@@ -52,6 +53,11 @@ def main(argv=None) -> None:
         "Localizarea tumorii cu 3D U-Net, evaluată pe CT-ul întreg al pacienților neutilizați la antrenare. "
         "Detecție reușită: centrul găsit este la mai puțin de max(10 mm, jumătate din extinderea tumorii) de cel real."))
 
+    write("robustete", robustness_table(
+        args.runs, "ct_hist", "histology",
+        "Robustețea clasificării histologice la localizarea automată: aceiași pacienți nevăzuți, cubul deplasat față de centrul adnotat "
+        "într-o direcție aleatoare (modelele nu sunt antrenate din nou). Eroarea de centru a U-Net-ului este în tabelul de segmentare.",
+        "tab:robustete"))
     figures = []
     roc = save_roc_figure(args.runs, {r: config["runs"][r]["short"] for r in config["roc"]["histology"]},
                           "histology", out / "roc_histologie.png")

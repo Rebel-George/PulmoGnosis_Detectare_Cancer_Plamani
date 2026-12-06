@@ -4,8 +4,8 @@
 
 Both files are checked first (readable with the safe loader, produced by this project, carrying their cross-validation
 results). They are copied to checkpoints/pulmonet.pt and checkpoints/unet.pt of the repository; `--zip` also packs them
-for download to the laptop, where they go into the same folder of the repository. The files are not committed: *.pt is
-ignored by git.
+for download to the laptop, where they go into the same folder of the repository. The files are not committed: this repository has
+no .gitignore, the folder checkpoints/ is covered by the local rules in .git/info/exclude (PLAN.md section 4.1; the notebooks add them).
 
 Run with no options to only print what the app would do with the files that are already in place.
 """

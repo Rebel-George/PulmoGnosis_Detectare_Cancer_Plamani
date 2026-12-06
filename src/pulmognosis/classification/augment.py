@@ -30,6 +30,25 @@ def _rotation_matrices(angles: torch.Tensor) -> torch.Tensor:
     return rz @ ry @ rx
 
 
+def shift_cubes(x: torch.Tensor, shift_mm: float, spacing_mm: float, generator: torch.Generator) -> torch.Tensor:
+    """Every cube of the batch displaced by exactly `shift_mm` in a random direction (uniform on the sphere).
+
+    Models how far off the tumour centre the cube is when the U-Net, not the radiologist, picks the centre. The same
+    translation moves every channel (CT and PET share their geometry); what leaves the cube is lost, and what enters
+    is air / no uptake (zero padding), as in training. `generator` must live on the device of `x`.
+    """
+    b, _, d, h, w = x.shape
+    if shift_mm == 0:
+        return x
+    direction = torch.randn(b, 3, device=x.device, generator=generator)
+    direction = direction / direction.norm(dim=1, keepdim=True).clamp_min(1e-9)  # (x: W, y: H, z: D)
+    sizes = torch.tensor([w, h, d], device=x.device, dtype=x.dtype)
+    shift = direction.to(x.dtype) * (shift_mm / spacing_mm) * 2.0 / sizes  # grid units: 2 * voxels / size
+    theta = torch.cat([torch.eye(3, device=x.device, dtype=x.dtype).expand(b, 3, 3), shift.unsqueeze(2)], dim=2)
+    grid = F.affine_grid(theta, list(x.shape), align_corners=False)
+    return F.grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=False)
+
+
 def augment_batch(
     x: torch.Tensor,
     generator: torch.Generator,

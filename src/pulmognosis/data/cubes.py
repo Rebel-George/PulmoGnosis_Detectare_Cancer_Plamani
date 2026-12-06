@@ -103,7 +103,8 @@ def _pet_channel(series: list[SeriesInfo], ct: SeriesInfo, ct_image: sitk.Image,
         info.update(registration_seconds=round(time.time() - t0, 1), registration_ok=result.ok,
                     registration_note=result.note, registration_displacement_mm=round(result.displacement_mm, 1),
                     registration_rotation_deg=round(result.rotation_deg, 1),
-                    registration_mi_start=round(result.metric_start, 4), registration_mi_end=round(result.metric_end, 4))
+                    registration_mi_start=round(result.metric_start, 4), registration_mi_end=round(result.metric_end, 4),
+                    registration_ncc_before=round(result.ncc_before, 3), registration_ncc_after=round(result.ncc_after, 3))
         if not result.ok:
             info["pet_status"] = f"registration failed: {result.note}"
             return None

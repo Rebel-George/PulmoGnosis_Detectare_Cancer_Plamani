@@ -4,7 +4,7 @@
     "ct_hist": {
       "short": "CT, MedicalNet (referință)",
       "change": "3D ResNet-18 preantrenat MedicalNet, doar CT, histologie, BCE, augmentare completă",
-      "args": ["--tasks", "histology"]
+      "args": ["--tasks", "histology", "--shift-mm", "3,6,10,15"]
     },
     "ct_random": {
       "short": "CT, inițializare aleatoare",
@@ -54,7 +54,7 @@
     "full": {
       "short": "CT + PET + date clinice, multi-sarcină",
       "change": "modelul complet (cel din aplicație)",
-      "args": ["--tasks", "histology,egfr,kras", "--pet", "--clinical", "--final"]
+      "args": ["--tasks", "histology,egfr,kras", "--pet", "--clinical", "--final", "--shift-mm", "3,6,10,15"]
     },
     "baseline_clinical": {
       "script": "run_baselines.py",

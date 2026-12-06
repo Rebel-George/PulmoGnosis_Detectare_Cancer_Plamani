@@ -26,8 +26,10 @@ import pandas as pd
 import torch
 
 from pulmognosis.classification.data import LUNG_DX, NSCLC, build_patient_table, load_cubes
-from pulmognosis.classification.trainer import (AUGMENT_LEVELS, TrainConfig, cross_validate, external_validation,
-                                                fit_calibrators, save_checkpoint, summarise, train_model)
+from pulmognosis.classification.trainer import (AUGMENT_LEVELS, TrainConfig, cross_validate, displaced_evaluation,
+                                                external_validation, fit_calibrators, save_checkpoint, summarise,
+                                                train_model)
+from pulmognosis.pipeline import MODEL_SPACING_MM
 
 
 def parse_args(argv=None):
@@ -50,6 +52,8 @@ def parse_args(argv=None):
     run.add_argument("--seeds", default="42,43,44", help="comma-separated training seeds (results are averaged)")
     run.add_argument("--final", action="store_true", help="after CV, train on every patient and save final_model.pt")
     run.add_argument("--bootstrap", type=int, default=2000)
+    run.add_argument("--shift-mm", default="", help="comma-separated distances (mm): also evaluate the held-out patients with the cube "
+                     "displaced by that much in a random direction, as when the U-Net picks the centre (cv mode; no retraining)")
     run.add_argument("--name", default="")
     run.add_argument("--out", required=True)
     run.add_argument("--checkpoint", default="", help="where to save the final model (default <out>/final_model.pt)")
@@ -128,7 +132,21 @@ def main(argv=None) -> None:
         oof = external_validation(cfg, table[train_mask].reset_index(drop=True), X[train_mask],
                                   table[test_mask].reset_index(drop=True), X[test_mask], seeds, device)
     else:
-        oof, histories = cross_validate(cfg, table, X, seeds, device)
+        shifts = sorted({float(s) for s in args.shift_mm.split(",") if s})
+        displaced: dict = {}
+        after_fold = displaced_evaluation(cfg, shifts, device, MODEL_SPACING_MM, displaced) if shifts else None
+        oof, histories = cross_validate(cfg, table, X, seeds, device, after_fold=after_fold)
+        robustness = {}
+        for shift, parts in displaced.items():
+            shifted = pd.concat(parts, ignore_index=True)
+            shifted.to_csv(out / f"oof_shift{shift:g}mm.csv", index=False)
+            robustness[f"{shift:g}"] = summarise(shifted, n_boot=args.bootstrap)
+        if robustness:
+            (out / "robustness.json").write_text(json.dumps(robustness, indent=2), encoding="utf-8")
+            for shift, result in robustness.items():
+                for task, m in result.items():
+                    if "auc" in m:
+                        print(f"{task} with the cube displaced by {shift} mm: AUC {m['auc']:.3f}", flush=True)
     oof.to_csv(out / "oof.csv", index=False)
     metrics = summarise(oof, n_boot=args.bootstrap)
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")

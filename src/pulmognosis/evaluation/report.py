@@ -66,7 +66,7 @@ def ablation_table(runs: str | Path, variants: list[tuple[str, str, str]], refer
     """Rows = (run name, short name, what changed). Columns: patients / positives, AUC (CI), AUC change, DeLong p
     against the reference run (only when both runs scored the same patients)."""
     ref_oof = load_oof(runs, reference)
-    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}llccc@{}}", r"\toprule",
+    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}p{5.4cm}cccc@{}}", r"\toprule",
              r"\textbf{Variantă} & \textbf{Pacienți / pozitivi} & \textbf{AUC (IÎ 95\%)} & \textbf{$\Delta$AUC} & \textbf{$p$ (DeLong)} \\ \midrule"]
     for name, short, _ in variants:
         metrics = (load_run(runs, name) or {}).get(task)
@@ -84,7 +84,7 @@ def ablation_table(runs: str | Path, variants: list[tuple[str, str, str]], refer
 def auc_table(runs: str | Path, rows: list[tuple[str, str]], task: str, caption: str, label: str) -> str:
     """Rows = (run name, label). Patients / positives and AUC (CI) for runs that are independent of each other
     (different test populations), where a paired comparison would not be meaningful."""
-    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}lcc@{}}", r"\toprule",
+    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}p{7.4cm}cc@{}}", r"\toprule",
              r"\textbf{Experiment} & \textbf{Pacienți / pozitivi} & \textbf{AUC (IÎ 95\%)} \\ \midrule"]
     for name, text in rows:
         metrics = (load_run(runs, name) or {}).get(task)
@@ -141,9 +141,29 @@ def save_roc_figure(runs: str | Path, names: dict[str, str], task: str, path: st
     return path
 
 
+def robustness_table(runs: str | Path, name: str, task: str, caption: str, label: str) -> str:
+    """AUC of one run as the classifier's cube is displaced from the annotated centre (robustness.json).
+
+    The first row is the normal evaluation (centre = the radiologist's annotation). The others are the same held-out
+    patients with the cube displaced by the stated distance in a random direction: what the app's U-Net centre costs.
+    """
+    run = load_run(runs, name) or {}
+    path = Path(runs) / name / "robustness.json"
+    shifted = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}p{8.2cm}c@{}}", r"\toprule",
+             r"\textbf{Deplasarea cubului față de centrul adnotat} & \textbf{AUC (IÎ 95\%)} \\ \midrule",
+             f"0 mm (centrul adnotat) & {fmt_auc(run.get(task))} \\\\"]
+    for shift in sorted(shifted, key=float):
+        lines.append(f"{shift.replace('.', ',')} mm & {fmt_auc(shifted[shift].get(task))} \\\\")
+    if not shifted:
+        lines.append(f"-- & {DASH} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}", rf"\caption{{{caption}}}", rf"\label{{{label}}}", r"\end{table}"]
+    return "\n".join(lines)
+
+
 def segmentation_table(rows: list[tuple[str, dict | None]], caption: str, label: str = "tab:segmentare") -> str:
     """Rows = (name, summary from `summarise_segmentation` or None)."""
-    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}lcccc@{}}", r"\toprule",
+    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}p{4.6cm}cccc@{}}", r"\toprule",
              r"\textbf{Model} & \textbf{Pacienți} & \textbf{Dice (medie)} & \textbf{Sensibilitate detecție} & \textbf{Eroare centru (mediană, mm)} \\ \midrule"]
     for name, s in rows:
         if not s:

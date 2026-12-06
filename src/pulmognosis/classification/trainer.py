@@ -22,7 +22,7 @@ import pandas as pd
 import torch
 
 from pulmognosis.checkpoint_io import load_checkpoint_file, plain
-from pulmognosis.classification.augment import augment_batch
+from pulmognosis.classification.augment import augment_batch, shift_cubes
 from pulmognosis.classification.data import ClinicalScaler, task_arrays
 from pulmognosis.classification.multitask import (TASKS, PulmoNet, batchnorm_to_eval, drop_pet, masked_multitask_loss,
                                                   positive_weights, set_encoder_trainable)
@@ -100,13 +100,16 @@ def lr_factor(epoch: int, cfg: TrainConfig) -> float:
 
 @torch.no_grad()
 def predict_logits(model: PulmoNet, X: torch.Tensor, clinical: torch.Tensor, device: torch.device,
-                   amp: str = "auto", batch_size: int = 8) -> dict[str, np.ndarray]:
-    """Logits per task for every cube of `X` (N, C, D, H, W), in eval mode."""
+                   amp: str = "auto", batch_size: int = 8, transform=None) -> dict[str, np.ndarray]:
+    """Logits per task for every cube of `X` (N, C, D, H, W), in eval mode. `transform` (optional) is applied to each
+    batch of cubes before the model sees it (used to evaluate with displaced cubes)."""
     model.eval()
     dtype = amp_dtype(amp, device)
     out: dict[str, list[np.ndarray]] = {t: [] for t in model.tasks}
     for start in range(0, len(X), batch_size):
         xb = X[start:start + batch_size].to(device).float()
+        if transform is not None:
+            xb = transform(xb)
         cb = clinical[start:start + batch_size].to(device)
         with torch.autocast(device_type=device.type, dtype=dtype, enabled=dtype is not None):
             logits = model(xb, cb if model.use_clinical else None)
@@ -197,11 +200,13 @@ def train_model(cfg: TrainConfig, rows: pd.DataFrame, X: torch.Tensor, device: t
 
 
 def cross_validate(cfg: TrainConfig, table: pd.DataFrame, X: torch.Tensor, seeds: list[int], device: torch.device,
-                   monitor_every: int = 5, log=print) -> tuple[pd.DataFrame, dict]:
+                   monitor_every: int = 5, log=print, after_fold=None) -> tuple[pd.DataFrame, dict]:
     """Out-of-fold logits for every patient, seed and task (`table` has a `fold` column aligned with `X`).
 
     Returns (oof table: patient_id, fold, seed, task, y, logit; training histories). Held-out AUC is added
-    to the history every `monitor_every` epochs for diagnosis only.
+    to the history every `monitor_every` epochs for diagnosis only. `after_fold(model, scaler, test_rows, test_X,
+    seed, fold)`, if given, is called with each fold's trained model before it is discarded (extra evaluations on
+    the held-out patients, without retraining).
     """
     rows, histories = [], {}
     for seed in seeds:
@@ -232,8 +237,32 @@ def cross_validate(cfg: TrainConfig, table: pd.DataFrame, X: torch.Tensor, seeds
             for task in cfg.tasks:
                 rows.append(pd.DataFrame({"patient_id": test_rows["patient_id"], "fold": fold, "seed": seed, "task": task,
                                           "y": test_rows[task].to_numpy(dtype=float), "logit": logits[task]}))
+            if after_fold is not None:
+                after_fold(model, scaler, test_rows, test_X, seed, fold)
             del model
     return pd.concat(rows, ignore_index=True), histories
+
+
+def displaced_evaluation(cfg: TrainConfig, shifts_mm: list[float], device: torch.device, spacing_mm: float,
+                         collected: dict[float, list[pd.DataFrame]]):
+    """An `after_fold` callback for `cross_validate`: re-predicts each fold's held-out patients with every cube displaced
+    by `shift_mm` in a random direction, filling `collected[shift]` with oof-format tables (same columns, same patients).
+
+    This is the app's operating condition: the classifier was trained on cubes centred on the radiologist's annotation,
+    but in the app the U-Net chooses the centre. No retraining: the models never saw these patients either way.
+    """
+    def after_fold(model, scaler, test_rows, test_X, seed, fold):
+        clinical = torch.tensor(scaler.transform(test_rows))
+        for shift in shifts_mm:
+            generator = make_generator(10_000 + int(seed) * 100 + int(fold), device)  # reproducible, independent of training
+            logits = predict_logits(model, test_X, clinical, device, cfg.amp,
+                                    transform=lambda xb, s=shift, g=generator: shift_cubes(xb, s, spacing_mm, g))
+            for task in cfg.tasks:
+                collected.setdefault(shift, []).append(pd.DataFrame({
+                    "patient_id": test_rows["patient_id"], "fold": fold, "seed": seed, "task": task,
+                    "y": test_rows[task].to_numpy(dtype=float), "logit": logits[task]}))
+
+    return after_fold
 
 
 def external_validation(cfg: TrainConfig, train_rows: pd.DataFrame, X_train: torch.Tensor, test_rows: pd.DataFrame,
