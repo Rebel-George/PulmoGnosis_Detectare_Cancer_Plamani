@@ -33,6 +33,7 @@ class Localisation:
     center_zyx: tuple[int, int, int]
     method: str
     center_mm: tuple[float, float, float] | None = None  # exact centre when known (a SEG centroid), else from the voxel
+    details: dict = field(default_factory=dict)  # e.g. the U-Net's peak probability; empty for the other methods
 
 
 def seg_localisation(folder: str | Path, ct_uid: str, case: Case) -> Localisation | None:
@@ -66,6 +67,7 @@ class Prediction:
     note: str
     placeholder_outputs: frozenset[str] = frozenset(OUTPUTS)
     sources: dict[str, str] = field(default_factory=dict)  # output → where the value comes from
+    extras: dict = field(default_factory=dict)  # per-case by-products, e.g. the Grad-CAM map and the cube it explains
 
     @property
     def is_placeholder(self) -> bool:
