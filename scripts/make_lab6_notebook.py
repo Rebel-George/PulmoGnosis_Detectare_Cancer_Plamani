@@ -84,7 +84,10 @@ DATA.mkdir(parents=True, exist_ok=True)
 LOGS = REPO / "logs"
 LOGS.mkdir(exist_ok=True)
 if SHARED_LINK:
-    print(workspace.link_shared(DATA_RO, SHARED_LINK))
+    try:
+        print(workspace.link_shared(DATA_RO, SHARED_LINK))
+    except OSError as error:   # calea nu există sau nu are voie contul să o vadă: se continuă fără folderul comun
+        print("ATENȚIE: nu am putut crea legătura către folderul comun:", error)
 print(workspace.point_data_link(REPO / "data", DATA))   # data/ din repository -> DATA: scripturile își scriu acolo fișierele implicite
 
 RAW = {"nsclc": workspace.find_raw(DATA, DATA_RO, "nsclc_radiogenomics"),
@@ -211,10 +214,15 @@ Se descarcă doar ce lipsește (de obicei Lung-PET-CT-Dx și LIDC-IDRI).
 """)
 code("""
 # Ce date există și de unde se citesc (așteptat pentru NSCLC-Radiogenomics: 144 de pacienți)
+found = {}
 for name, folder in RAW.items():
-    n = sum(1 for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else 0
+    found[name] = sum(1 for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else 0
     where = "COMUN, doar citire" if workspace.is_read_only(folder) else ("propriu" if folder.exists() else "nu există încă")
-    print(f"{name:8s} {n:4d} pacienți  {where:20s} {folder}")
+    print(f"{name:8s} {found[name]:4d} pacienți  {where:20s} {folder}")
+if found["nsclc"] == 0 and SOURCE == "idc":
+    print("\\nATENȚIE: NSCLC-Radiogenomics nu a fost găsit, deci pasul 4a l-ar descărca (~68 GB). Dacă un coleg l-a partajat deja, "
+          "creați legătura (într-un terminal: ln -s <calea din ghid> ~/pulmognosis_data, sau completați SHARED_LINK în celula 0), "
+          "apoi rulați din nou celula 0 și această celulă. Dacă într-adevăr nu există nicăieri, continuați: descărcarea e normală.")
 """)
 md("### 4a · IDC")
 code("""

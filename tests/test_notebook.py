@@ -196,6 +196,42 @@ def test_a_failing_pip_stops_the_environment_cell_instead_of_carrying_on(monkeyp
         _run_environment_cell(monkeypatch, capsys, missing=("monai",), pip_exit=1)
 
 
+def test_a_missing_shared_path_does_not_stop_the_first_cell_and_a_missing_nsclc_is_flagged_before_a_68_gb_download(tmp_path, monkeypatch, capsys):
+    cells = [_source(c) for c in _cells() if c["cell_type"] == "code"]
+    first = cells[0]
+    overview = next(c for c in cells if "found = {}" in c)
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(repo)
+    # the first cell: SHARED_LINK points at a folder that does not exist; the repo's `data` entry is a plain folder here
+    (repo / "data").mkdir()
+    source = first.replace('SHARED_LINK = ""', f'SHARED_LINK = {str(tmp_path / "nowhere")!r}')
+    source = source.replace("jobs.run(\"nvidia-smi", "pass  # jobs.run(\"nvidia-smi")  # no GPU tools needed to test the paths
+    namespace: dict = {}
+    exec(compile(source, "first cell", "exec"), namespace)  # must not raise
+    out = capsys.readouterr().out
+    assert "ATENȚIE: nu am putut crea legătura" in out and not (home / "pulmognosis_data").exists()
+
+    exec(compile(overview, "overview cell", "exec"), namespace)
+    out = capsys.readouterr().out
+    assert "NSCLC-Radiogenomics nu a fost găsit" in out and "~68 GB" in out and "nu există încă" in out
+
+    # with the shared NSCLC data visible the warning is gone
+    shared = home / "pulmognosis_data" / "raw" / "nsclc_radiogenomics"
+    for i in range(3):
+        (shared / f"R01-00{i}").mkdir(parents=True)
+        (shared / f"R01-00{i}" / "a.dcm").write_bytes(b"x")
+    exec(compile(first, "first cell", "exec"), namespace)
+    capsys.readouterr()
+    exec(compile(overview, "overview cell", "exec"), namespace)
+    out = capsys.readouterr().out
+    assert "nu a fost găsit" not in out and "   3 pacienți" in out
+
+
 def test_raw_folders_are_deleted_only_through_the_guard_and_the_clinical_model_never_overwrites_the_tracked_file():
     for i, source in _code_without_comments():
         if "rmtree" in source:
