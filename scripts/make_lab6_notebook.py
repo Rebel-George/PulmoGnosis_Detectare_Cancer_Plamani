@@ -111,28 +111,58 @@ jobs.run("nvidia-smi --query-gpu=name,memory.total,memory.used,utilization.gpu -
 md("""
 ## 1. Mediul Python
 
-PyTorch se instalează doar dacă lipsește sau nu vede GPU-ul (CUDA 12.1; dacă serverul are altă versiune, schimbați `cu121`).
-Pachetele proiectului vin din `requirements-train.txt`.
+Celula spune ce face și cât a trecut. **Prima rulare poate dura 5–20 de minute** (torch + bibliotecile CUDA sunt ~3 GB și se scriu pe discul de rețea;
+prima importare a lui torch durează 1–3 minute chiar dacă totul e instalat). Dacă pachetele sunt deja instalate, pip nu mai rulează.
+`FORCE_INSTALL = True` îl forțează (de ex. după un `git pull` care schimbă `requirements-train.txt`). Nu porniți celula de două ori în paralel.
 """)
 code("""
+import importlib, importlib.metadata, time
+FORCE_INSTALL = False
+T0 = time.time()
+
+def say(text):
+    print(f"[{time.time() - T0:5.0f} s] {text}", flush=True)
+
+def pip_install(*args):
+    if jobs.run(py("-m", "pip", "install", "--progress-bar", "off", *args)):
+        raise RuntimeError("pip a eșuat: citiți mesajul de mai sus (rețea? spațiu pe disc?)")
+
 if sys.prefix == sys.base_prefix:
     raise RuntimeError("Kernel-ul folosește Python-ul sistemului. Alegeți kernel-ul 'venv' "
                        "(Kernel → Change Kernel… → venv), apoi rulați din nou celula 0 și această celulă.")
+
+say("verific ce e instalat (prima importare a lui torch poate dura 1-3 minute)")
+absent = []
+for name in ["torch", "monai", "SimpleITK", "pydicom", "sklearn", "pandas", "idc_index", "gdown"]:
+    try:
+        importlib.import_module(name)
+    except ImportError:
+        absent.append(name)
 try:
-    import torch
-    cuda_ok = torch.cuda.is_available()
-except ImportError:
-    cuda_ok = False
-if not cuda_ok:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "torch", "torchvision",
-                           "--index-url", "https://download.pytorch.org/whl/cu121"])
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-train.txt", "-e", "."])
+    importlib.metadata.version("pulmognosis")
+except importlib.metadata.PackageNotFoundError:
+    absent.append("pulmognosis (instalarea -e .)")
+
+if "torch" in absent:
+    say("instalez torch + torchvision, CUDA 12.1 (~3 GB, 5-15 minute; schimbați cu121 dacă serverul are altă versiune CUDA)")
+    pip_install("torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cu121")
+if absent or FORCE_INSTALL:
+    say(f"instalez pachetele proiectului (lipsesc: {absent or 'nimic, FORCE_INSTALL'})")
+    pip_install("-r", "requirements-train.txt", "-e", ".")
+else:
+    say("toate pachetele sunt deja instalate: nu rulez pip")
+importlib.invalidate_caches()
 
 import torch, monai
+say(f"torch {torch.__version__} | CUDA {torch.version.cuda} | placă video vizibilă: {torch.cuda.is_available()} | MONAI {monai.__version__}")
 print("Python:", sys.executable)
-print("torch", torch.__version__, "| CUDA:", torch.cuda.is_available(), "| MONAI", monai.__version__)
-if not torch.cuda.is_available():
-    print("ATENȚIE: nicio placă video vizibilă; antrenarea ar fi extrem de lentă. Verificați kernel-ul și nvidia-smi.")
+if torch.version.cuda is None:
+    print("ATENȚIE: torch este varianta CPU; antrenarea ar fi extrem de lentă. Într-un terminal: "
+          "pip uninstall -y torch torchvision && pip install torch torchvision "
+          "--index-url https://download.pytorch.org/whl/cu121 ; apoi reporniți kernelul.")
+elif not torch.cuda.is_available():
+    print("ATENȚIE: torch are CUDA, dar nicio placă video nu e vizibilă. Verificați nvidia-smi și tipul de mașină ales la login. "
+          "Descărcările și cuburile merg și fără GPU; antrenarea nu.")
 """)
 
 md("## 2. Reguli git locale (datele nu ajung niciodată în git)")

@@ -4,15 +4,20 @@ script it calls. (There is no GPU server here; these checks are what catch a typ
 
 import ast
 import builtins
+import importlib
 import importlib.util
 import json
 import re
+import sys
+import types
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "lab6_jupyterhub.ipynb"
 # the shared options are passed to every training script by run_ablation.py
-NOT_FLAGS_OF_SCRIPTS = {"--index-url", "--ff-only", "--continue", "--retries", "--query-gpu", "--format"}  # pip, git, gdown, nvidia-smi
+NOT_FLAGS_OF_SCRIPTS = {"--index-url", "--progress-bar", "--ff-only", "--continue", "--retries", "--query-gpu", "--format"}  # pip, git, gdown, nvidia-smi
 
 
 def _generator():
@@ -126,6 +131,69 @@ def test_the_shared_read_only_folder_is_only_ever_a_source():
         for line in source.splitlines():
             if "DATA_RO" in line:
                 assert any(re.search(pattern, line.strip()) for pattern in allowed), f"cell {i} uses DATA_RO in a way that may write: {line.strip()}"
+
+
+def _run_environment_cell(monkeypatch, capsys, missing=(), force=False, pulmognosis_installed=True, pip_exit=0):
+    """Execute the notebook's environment cell with pip replaced by a recorder; returns (pip commands, printed text)."""
+    cell = next(_source(c) for c in _cells() if c["cell_type"] == "code" and "FORCE_INSTALL" in _source(c))
+    if force:
+        cell = cell.replace("FORCE_INSTALL = False", "FORCE_INSTALL = True")
+    commands = []
+
+    class FakeJobs:
+        @staticmethod
+        def run(command, **kwargs):
+            commands.append(command)
+            return pip_exit
+
+    real_import = importlib.import_module
+    present = types.SimpleNamespace()  # stands for any installed package; what exists on this laptop must not matter
+
+    def fake_import(name, *args, **kwargs):
+        if name in missing:
+            raise ImportError(name)
+        return present if name not in ("sys", "importlib") else real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+    import importlib.metadata as metadata
+
+    def version(name):
+        if name == "pulmognosis" and not pulmognosis_installed:
+            raise metadata.PackageNotFoundError(name)
+        return "0.1.0"
+
+    monkeypatch.setattr(metadata, "version", version)
+    monkeypatch.setattr(sys, "base_prefix", "/not/this/prefix")  # pretend to run in a venv kernel
+    for name, extra in (("torch", {"__version__": "2.x", "version": types.SimpleNamespace(cuda="12.1"),
+                                   "cuda": types.SimpleNamespace(is_available=lambda: True)}),
+                        ("monai", {"__version__": "1.x"})):
+        monkeypatch.setitem(sys.modules, name, types.SimpleNamespace(**extra))  # the cell's final `import torch, monai` stays light
+    namespace = {"sys": sys, "jobs": FakeJobs, "py": lambda *args: "python " + " ".join(args)}
+    exec(compile(cell, "environment cell", "exec"), namespace)
+    return commands, capsys.readouterr().out
+
+
+def test_the_environment_cell_runs_pip_only_for_what_is_missing_and_says_what_it_is_doing(monkeypatch, capsys):
+    commands, out = _run_environment_cell(monkeypatch, capsys)
+    assert commands == [] and "nu rulez pip" in out and "[" in out  # everything installed: no pip, and a timed progress line
+
+    commands, out = _run_environment_cell(monkeypatch, capsys, missing=("gdown",))
+    assert len(commands) == 1 and "requirements-train.txt" in commands[0] and "--index-url" not in commands[0] and "gdown" in out
+
+    commands, out = _run_environment_cell(monkeypatch, capsys, pulmognosis_installed=False)
+    assert len(commands) == 1 and "-e ." in commands[0]  # the scripts import pulmognosis, so it must be installed
+
+    commands, _ = _run_environment_cell(monkeypatch, capsys, missing=("torch",))
+    assert "download.pytorch.org/whl/cu121" in commands[0] and "requirements-train.txt" in commands[1]  # CUDA torch first, then the rest
+
+    commands, _ = _run_environment_cell(monkeypatch, capsys, force=True)
+    assert len(commands) == 1 and "requirements-train.txt" in commands[0]
+    assert all("--progress-bar off" in c for c in commands)  # no progress-bar spam in the notebook output
+
+
+def test_a_failing_pip_stops_the_environment_cell_instead_of_carrying_on(monkeypatch, capsys):
+    with pytest.raises(RuntimeError, match="pip a eșuat"):
+        _run_environment_cell(monkeypatch, capsys, missing=("monai",), pip_exit=1)
 
 
 def test_raw_folders_are_deleted_only_through_the_guard_and_the_clinical_model_never_overwrites_the_tracked_file():
