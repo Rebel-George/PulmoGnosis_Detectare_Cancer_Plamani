@@ -664,8 +664,7 @@ iar pașii lungi pornesc în fundal cu jurnal în `logs/` și se pot relua.
 | Pas | Ce face | Ce verificați |
 |---|---|---|
 | 0–3 | căi, mediu, reguli git, versiunea codului | `torch` vede GPU-ul; commit-ul afișat |
-| 4a | **IDC**: `--dry-run` cu dimensiunile, apoi descărcarea în fundal (NSCLC, Lung-Dx în două faze, LIDC) | spațiul liber (`/bigdata` e comun) |
-| 4b | **ZIP de pe Drive**: `gdown` reluabil → verificare CRC → extragere sigură → analiza conținutului (ce este și ce script urmează) | `ARHIVA OK`; analiza spune dacă sunt DICOM, cuburi `.npz`, volume sau doar imagini 2D |
+| 4 | **Datele**: NSCLC-Radiogenomics se citește din folderul comun (doar citire, `DATA_RO`) și nu se mai descarcă; Lung-Dx și LIDC se descarcă din IDC (`--dry-run` cu dimensiunile, apoi în fundal, Lung-Dx în două faze) | „COMUN, doar citire" și 144 de pacienți la NSCLC; spațiul liber (`/bigdata` e comun) |
 | 5 | metadate TCIA, cohortă, modelul A, fold-urile combinate (din repository) | aceleași cifre ca în §3.2 |
 | 6–7 | cuburile CT+PET (cu registrare) + **verificare vizuală obligatorie** + tabelul de control | tumora în centru; `pet_status`; corelația locală înainte/după registrare |
 | 8 | volumele de segmentare, test rapid U-Net, apoi U-Net complet (LIDC → NSCLC, valid. încrucișată, model final) | testul trece; Dice și detecția în `runs/unet/metrics.json` |
@@ -674,8 +673,9 @@ iar pașii lungi pornesc în fundal cu jurnal în `logs/` și se pot relua.
 | 11 | `export_for_app.py` + arhiva de rezultate | raportul „ce va folosi aplicația" |
 
 **Ce rămâne în mâinile voastre:**
-- **Dacă arhiva ZIP nu e DICOM** (de ex. doar cuburi `.npz`, fără PET sau fără centrele de adnotare), notebook-ul o spune; U-Net și
-  localizarea automată au nevoie de CT-ul întreg + mască (volume), nu doar de cuburi. În acest caz se folosește ruta IDC pentru ce lipsește.
+- **Datele comune sunt doar pentru citire.** Dacă `~/pulmognosis_data` lipsește, notebook-ul avertizează că NSCLC (~68 GB) ar fi descărcat din nou:
+  faceți întâi legătura din ghidul echipei (sau completați `SHARED_LINK`). U-Net și localizarea automată au nevoie de CT-ul întreg + mască
+  (volume), nu doar de cuburi; ele se construiesc din DICOM-ul brut.
 - **Pragurile registrării** (corelație locală ≥ 0,40, câștig ≥ 0,20, rotație ≤ 25°) sunt euristice: se ajustează **doar** după pozele de control de la
   pasul 7, înainte de orice rezultat de clasificare. Dacă le schimbați, reconstruiți cuburile (`--overwrite`).
 - **Pacienții demo** (`R01-080`, `R01-007`) sunt excluși din tot (`EXCLUDE`); nu schimbați asta.

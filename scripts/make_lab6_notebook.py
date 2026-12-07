@@ -33,7 +33,7 @@ Pregătește datele, antrenează și evaluează modelele proiectului și export�
 | Pas | Ce face |
 |---|---|
 | 0–3 | Mediul, regulile git, versiunea codului |
-| 4 | **Datele**: descărcare selectivă din IDC **sau** arhiva ZIP de pe Google Drive |
+| 4 | **Datele**: NSCLC-Radiogenomics din folderul comun (doar citire); Lung-PET-CT-Dx și LIDC-IDRI descarcate din IDC |
 | 5 | Metadate, cohortă, modelul clinic A, fold-urile |
 | 6–7 | Cuburile 128³ (CT + PET, cu registrare) și verificarea lor vizuală |
 | 8 | Volumele pentru segmentare și **3D U-Net** (localizarea tumorii) |
@@ -66,8 +66,6 @@ sys.path.insert(0, str(REPO / "src"))   # pachetul se poate importa și înainte
 from pulmognosis import jobs, workspace
 
 # ------------------------------------------------------------------ setări (le puteți schimba)
-SOURCE = "idc"                 # "idc": descărcare selectivă din IDC; "zip": arhiva de pe Google Drive (pasul 4b)
-GDRIVE_FILE_ID = ""            # pentru SOURCE = "zip": ID-ul din linkul Drive (https://drive.google.com/file/d/<ID>/view)
 SHARED_LINK = ""               # calea folderului comun cu datele (din ghidul echipei), dacă ~/pulmognosis_data nu există încă
 EXCLUDE = "R01-080,R01-007"    # pacienții aplicației demo: ținuți în afara ORICĂRUI antrenament
 SEEDS = "42,43,44"             # rulări repetate; rezultatul principal e media predicțiilor lor
@@ -136,7 +134,7 @@ if sys.prefix == sys.base_prefix:
 
 say("verific ce e instalat (prima importare a lui torch poate dura 1-3 minute)")
 absent = []
-for name in ["torch", "monai", "SimpleITK", "pydicom", "sklearn", "pandas", "idc_index", "gdown"]:
+for name in ["torch", "monai", "SimpleITK", "pydicom", "sklearn", "pandas", "idc_index"]:
     try:
         importlib.import_module(name)
     except ImportError:
@@ -200,17 +198,12 @@ jobs.run(f"git -C {REPO} log -1 --oneline")
 md("""
 ## 4. Datele
 
-Alegeți **una** dintre rute, în `SOURCE` (celula 0):
+- **NSCLC-Radiogenomics** (CT + mască + PET) se citește din folderul comun (`DATA_RO`, doar citire), unde e deja descărcat și partajat:
+  notebook-ul **nu îl mai descarcă**, iar cuburile CT + PET se construiesc din el în `DATA`. Cuburile din Etapa 2 din folderul comun (doar CT) nu se folosesc.
+- **Lung-PET-CT-Dx** (casetele tumorale + CT-ul lor + PET) și **LIDC-IDRI** (noduli, pentru preantrenarea U-Net) se descarcă selectiv din
+  *NCI Imaging Data Commons*, direct pe server. Lung-PET-CT-Dx se descarcă în două faze, ca să nu aducă ~100 GB de serii CT inutile.
 
-- **4a · `idc`** (recomandat): descărcare selectivă din *NCI Imaging Data Commons*, direct pe server. Primiți exact ce trebuie
-  pentru cele trei seturi: NSCLC-Radiogenomics (CT + mască + PET), Lung-PET-CT-Dx (casetele tumorale + CT-ul lor + PET) și
-  LIDC-IDRI (noduli, pentru preantrenarea U-Net). Lung-PET-CT-Dx se descarcă în două faze, ca să nu aducă ~100 GB de serii CT inutile.
-- **4b · `zip`**: arhiva de pe Google Drive. Conținutul ei se **diagnostichează** înainte de orice (celula de analiză spune ce este înăuntru
-  și ce script urmează); dacă e doar setul Kaggle 2D, nu este un set 3D. Pentru o inspecție detaliată: `notebooks/00_inspect_dataset_zip.ipynb`.
-
-**Date comune.** Dacă NSCLC-Radiogenomics există deja în folderul comun (`DATA_RO`, doar citire), celula de mai jos îl arată ca „comun" și
-notebook-ul **nu îl mai descarcă**: cuburile CT + PET se construiesc din el în `DATA`. Cuburile din Etapa 2 din folderul comun (doar CT) nu se folosesc.
-Se descarcă doar ce lipsește (de obicei Lung-PET-CT-Dx și LIDC-IDRI).
+Celula de mai jos arată ce există și de unde se citește (pentru NSCLC-Radiogenomics: „COMUN, doar citire" și 144 de pacienți).
 """)
 code("""
 # Ce date există și de unde se citesc (așteptat pentru NSCLC-Radiogenomics: 144 de pacienți)
@@ -219,12 +212,12 @@ for name, folder in RAW.items():
     found[name] = sum(1 for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else 0
     where = "COMUN, doar citire" if workspace.is_read_only(folder) else ("propriu" if folder.exists() else "nu există încă")
     print(f"{name:8s} {found[name]:4d} pacienți  {where:20s} {folder}")
-if found["nsclc"] == 0 and SOURCE == "idc":
-    print("\\nATENȚIE: NSCLC-Radiogenomics nu a fost găsit, deci pasul 4a l-ar descărca (~68 GB). Dacă un coleg l-a partajat deja, "
+if found["nsclc"] == 0:
+    print("\\nATENȚIE: NSCLC-Radiogenomics nu a fost găsit, deci descărcarea de mai jos l-ar aduce (~68 GB). Dacă un coleg l-a partajat deja, "
           "creați legătura (într-un terminal: ln -s <calea din ghid> ~/pulmognosis_data, sau completați SHARED_LINK în celula 0), "
           "apoi rulați din nou celula 0 și această celulă. Dacă într-adevăr nu există nicăieri, continuați: descărcarea e normală.")
 """)
-md("### 4a · IDC")
+md("### Descărcare din IDC")
 code("""
 # Doar afișează ce s-ar descărca și cât de mare e (nu descarcă nimic). Pentru Lung-Dx dimensiunea reală
 # se vede după faza 1 (rapoartele), cea de aici e o limită superioară.
@@ -247,24 +240,21 @@ Lista `DOWNLOAD` alege seturile (fără LIDC-IDRI, U-Net se antrenează doar pe 
 """)
 code("""
 DOWNLOAD = ["nsclc", "lung_dx", "lidc"]
-if SOURCE != "idc":
-    print("SOURCE nu este 'idc': sar peste această celulă (folosiți 4b).")
+parts = []
+for dataset in DOWNLOAD:
+    if workspace.is_read_only(RAW[dataset]):
+        print(f"{dataset}: folderul comun {RAW[dataset]} e doar pentru citire, nu descarc")
+        continue
+    args = ["scripts/download_idc.py", "--dataset", dataset, "--out", str(RAW[dataset])]
+    if dataset == "lidc":
+        args += ["--lidc-patients", str(LIDC_PATIENTS)]
+    if dataset == "lung_dx" and INCLUDE_NO_PET:
+        args += ["--include-no-pet"]
+    parts.append(py(*args))
+if not parts:
+    print("Nimic de descărcat.")
 else:
-    parts = []
-    for dataset in DOWNLOAD:
-        if workspace.is_read_only(RAW[dataset]):
-            print(f"{dataset}: folderul comun {RAW[dataset]} e doar pentru citire, nu descarc")
-            continue
-        args = ["scripts/download_idc.py", "--dataset", dataset, "--out", str(RAW[dataset])]
-        if dataset == "lidc":
-            args += ["--lidc-patients", str(LIDC_PATIENTS)]
-        if dataset == "lung_dx" and INCLUDE_NO_PET:
-            args += ["--include-no-pet"]
-        parts.append(py(*args))
-    if not parts:
-        print("Nimic de descărcat.")
-    else:
-        print("Descărcarea a pornit." if jobs.start("download", "; ".join(parts), LOGS, cwd=REPO) else "Descărcarea rulează deja.")
+    print("Descărcarea a pornit." if jobs.start("download", "; ".join(parts), LOGS, cwd=REPO) else "Descărcarea rulează deja.")
 """)
 code("""
 # Progres descărcare: rulați oricând
@@ -276,78 +266,6 @@ for dataset, folder in RAW.items():
         if not workspace.is_read_only(folder):  # `du` pe folderul comun (zeci de mii de fișiere, NFS) durează minute
             jobs.run(f"du -sh {folder} 2>/dev/null")
 print(f"Spațiu liber: {shutil.disk_usage(DATA).free / 1e9:.0f} GB")
-""")
-
-md("""
-### 4b · Arhiva ZIP de pe Google Drive
-
-1. Pe Drive, proprietarul fișierului pune accesul **„Oricine are linkul"** (Vizualizator) și copiază linkul; între `/d/` și `/view` este ID-ul.
-2. Puneți ID-ul în `GDRIVE_FILE_ID` (celula 0) și rulați celulele de mai jos. Descărcarea se reia dacă se întrerupe.
-3. **Verificarea** citește toată arhiva și controlează CRC-ul fiecărui fișier: prinde o descărcare întreruptă sau coruptă *înainte* de extragere.
-4. **Extragerea** refuză orice cale care ar ieși din folderul țintă, nu scrie în gol dacă nu e loc pe disc și se poate relua.
-""")
-code("""
-ZIP_PATH = DATA / "dataset.zip"
-IMPORT_DIR = DATA / "imported"
-if SOURCE != "zip":
-    print("SOURCE nu este 'zip': sar peste 4b.")
-elif GDRIVE_FILE_ID:
-    started = jobs.start("gdown", py("-m", "gdown", "--continue", "--retries", "3", GDRIVE_FILE_ID, "-O", str(ZIP_PATH)), LOGS, cwd=REPO)
-    print("Descărcarea a pornit." if started else "Descărcarea rulează deja.")
-else:
-    print(f"GDRIVE_FILE_ID e gol: completați-l în celula 0 sau copiați arhiva în {ZIP_PATH}")
-""")
-code("""
-# Progres descărcare ZIP
-print(jobs.status("gdown", LOGS, lines=4))
-print(f"{ZIP_PATH}: {ZIP_PATH.stat().st_size / 1e9:.2f} GB" if ZIP_PATH.exists() else f"{ZIP_PATH} nu există încă")
-""")
-code("""
-# Verificarea integrității (în fundal; citește toată arhiva)
-verify = ("from pulmognosis.data.bundle import verify_zip\\n"
-          f"r = verify_zip({str(ZIP_PATH)!r})\\n"
-          "print('membri:', r.members)\\n"
-          "print('ARHIVA OK' if r.ok else 'ARHIVA DEFECTĂ')\\n"
-          "[print('  ', b) for b in r.bad]\\n"
-          "print(r.error)\\n")
-print("Verificarea a pornit." if jobs.start("verify_zip", py("-c", verify), LOGS, cwd=REPO) else "Verificarea rulează deja.")
-""")
-code("""
-print(jobs.status("verify_zip", LOGS, lines=25))
-# Dacă scrie ARHIVA DEFECTĂ: descărcați din nou (ștergeți fișierul) sau încercați o reparație:
-#   zip -FF dataset.zip --out dataset_fixed.zip
-""")
-code("""
-# Extragerea (în fundal; se poate relua)
-extract = ("from pulmognosis.data.bundle import safe_extract\\n"
-           f"print(safe_extract({str(ZIP_PATH)!r}, {str(IMPORT_DIR)!r}))\\n"
-           "print('EXTRAGERE TERMINATĂ')\\n")
-print("Extragerea a pornit." if jobs.start("extract", py("-c", extract), LOGS, cwd=REPO) else "Extragerea rulează deja.")
-""")
-code("""
-print(jobs.status("extract", LOGS, lines=6))
-if IMPORT_DIR.exists():
-    from pulmognosis.data.bundle import detect_layout
-    layout = detect_layout(IMPORT_DIR)
-    print("conținut:", layout.counts)
-    print("exemple: ", layout.examples)
-    print("\\n>>>", layout.advice())
-""")
-md("""
-După analiză, **spuneți notebook-ului unde sunt datele** (o singură dată). Exemple, în funcție de ce a găsit celula de mai sus:
-
-- *DICOM*: mutați/legați folderele în `~/pulmognosis_lab6/raw/<set>/` (sau schimbați `RAW[...]` în celula 0) și continuați cu pasul 6;
-- *cuburi `.npz`*: `NSCLC_CUBES = IMPORT_DIR / "calea/către/cuburi"` (și `LUNGDX_CUBES`), apoi sar peste cuburi (pasul 6) și merg la 7;
-- *volume de segmentare*: `NSCLC_SEG = IMPORT_DIR / "..."`, apoi sar la 8.
-""")
-code("""
-# Verificare: ce există acum în fiecare folder
-for name, folder, pattern in [("NSCLC DICOM", RAW["nsclc"], "*.dcm"), ("Lung-Dx DICOM", RAW["lung_dx"], "*.dcm"),
-                              ("LIDC DICOM", RAW["lidc"], "*.dcm"), ("cuburi NSCLC", NSCLC_CUBES, "*.npz"),
-                              ("cuburi Lung-Dx", LUNGDX_CUBES, "*.npz"), ("volume NSCLC", NSCLC_SEG, "*.npz"),
-                              ("volume LIDC", LIDC_SEG, "*.npz")]:
-    n = sum(1 for _ in folder.rglob(pattern)) if folder.exists() else 0
-    print(f"{name:16s} {n:>8d} fișiere  ({folder})")
 """)
 
 # ------------------------------------------------------------------------------------------------ metadata

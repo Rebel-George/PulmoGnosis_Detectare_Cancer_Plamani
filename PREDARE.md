@@ -132,7 +132,7 @@ pacienți): `python scripts/probe_model3d.py --cubes <cuburi> --out runs/model_c
 
 Codul pentru Lab 6 e scris și testat; ce rămâne este de **rulat**, nu de scris:
 
-1. **Pe server**, cu `notebooks/lab6_jupyterhub.ipynb` (procedura: [PLAN.md §10.5](PLAN.md)): datele (IDC sau arhiva ZIP), cuburile CT+PET,
+1. **Pe server**, cu `notebooks/lab6_jupyterhub.ipynb` (procedura: [PLAN.md §10.5](PLAN.md)): datele (NSCLC din folderul comun, Lung-Dx și LIDC din IDC), cuburile CT+PET,
    **verificarea vizuală a registrării**, U-Net, testele rapide, apoi experimentele complete (`run_ablation.py`).
 2. `scripts/make_report_tables.py` → tabelele din `report_generated/` apar în raport (raportul compilează și fără ele: arată TODO acolo).
 3. `scripts/export_for_app.py --zip` pe server, apoi pe laptop: despachetat în rădăcina repository-ului; aplicația folosește modelele doar

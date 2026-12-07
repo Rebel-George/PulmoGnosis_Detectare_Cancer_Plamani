@@ -6,4 +6,3 @@ monai>=1.3
 huggingface_hub>=0.20  # MONAI downloads the MedicalNet weights from the Hugging Face Hub
 idc-index>=0.5
 kaggle>=1.6
-gdown>=5.0  # resumable download of the dataset zip from Google Drive (notebooks/lab6_jupyterhub.ipynb, step 4b)

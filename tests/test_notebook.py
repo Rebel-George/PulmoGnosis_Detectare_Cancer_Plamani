@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "lab6_jupyterhub.ipynb"
 # the shared options are passed to every training script by run_ablation.py
-NOT_FLAGS_OF_SCRIPTS = {"--index-url", "--progress-bar", "--ff-only", "--continue", "--retries", "--query-gpu", "--format"}  # pip, git, gdown, nvidia-smi
+NOT_FLAGS_OF_SCRIPTS = {"--index-url", "--progress-bar", "--ff-only", "--query-gpu", "--format"}  # pip, git, nvidia-smi
 
 
 def _generator():
@@ -112,7 +112,8 @@ def test_every_script_the_notebook_calls_exists():
 def test_the_demo_patients_are_excluded_by_default_and_the_settings_are_in_the_first_cell():
     first = next(_source(c) for c in _cells() if c["cell_type"] == "code")
     assert 'EXCLUDE = "R01-080,R01-007"' in first  # the app's held-out patients (scripts/download_demo_cases.py)
-    assert "SOURCE" in first and "GDRIVE_FILE_ID" in first
+    assert "SHARED_LINK" in first and "INCLUDE_NO_PET" in first
+    assert "SOURCE" not in first and "GDRIVE_FILE_ID" not in first  # the zip route was removed: the data is shared, not imported
     demo = re.search(r'PATIENTS = \(("R01-\d+"), ("R01-\d+")\)', (ROOT / "scripts" / "download_demo_cases.py").read_text())
     assert demo and {demo.group(1).strip('"'), demo.group(2).strip('"')} == {"R01-080", "R01-007"}
 
@@ -177,8 +178,8 @@ def test_the_environment_cell_runs_pip_only_for_what_is_missing_and_says_what_it
     commands, out = _run_environment_cell(monkeypatch, capsys)
     assert commands == [] and "nu rulez pip" in out and "[" in out  # everything installed: no pip, and a timed progress line
 
-    commands, out = _run_environment_cell(monkeypatch, capsys, missing=("gdown",))
-    assert len(commands) == 1 and "requirements-train.txt" in commands[0] and "--index-url" not in commands[0] and "gdown" in out
+    commands, out = _run_environment_cell(monkeypatch, capsys, missing=("idc_index",))
+    assert len(commands) == 1 and "requirements-train.txt" in commands[0] and "--index-url" not in commands[0] and "idc_index" in out
 
     commands, out = _run_environment_cell(monkeypatch, capsys, pulmognosis_installed=False)
     assert len(commands) == 1 and "-e ." in commands[0]  # the scripts import pulmognosis, so it must be installed
