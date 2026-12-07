@@ -50,6 +50,12 @@ Nimic de aici nu antrenează „în gol": fiecare antrenare are mai întâi un t
 """)
 
 md("## 0. Căi, setări, verificări")
+md("""
+**Două foldere de date.** `DATA` (`~/pulmognosis_lab6`) este al contului vostru: tot ce produce notebook-ul (cuburi, volume, descărcări noi, metadate)
+se scrie acolo. `DATA_RO` (`~/pulmognosis_data`) este folderul **comun, doar pentru citire**: dacă un coleg a descărcat deja NSCLC-Radiogenomics
+(~68 GB) și l-a partajat (legătura din ghidul echipei), notebook-ul citește DICOM-ul brut de acolo și **nu îl mai descarcă**. Nu scrie, nu mută
+și nu șterge nimic în `DATA_RO`. Dacă legătura nu există încă, puneți în `SHARED_LINK` calea folderului comun și rulați celula (o creează).
+""")
 code("""
 import os, sys, json, shutil, shlex, subprocess
 from pathlib import Path
@@ -57,40 +63,49 @@ from pathlib import Path
 REPO = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
 os.chdir(REPO)
 sys.path.insert(0, str(REPO / "src"))   # pachetul se poate importa și înainte de repornirea kernel-ului
-DATA = Path.home() / "pulmognosis_data"  # datele stau ÎN AFARA repository-ului
-DATA.mkdir(exist_ok=True)
-LOGS = REPO / "logs"
-LOGS.mkdir(exist_ok=True)
-link = REPO / "data"                     # data/ din repository arată spre DATA (scripturile își găsesc fișierele implicite)
-if not link.exists():
-    link.symlink_to(DATA, target_is_directory=True)
+from pulmognosis import jobs, workspace
 
 # ------------------------------------------------------------------ setări (le puteți schimba)
 SOURCE = "idc"                 # "idc": descărcare selectivă din IDC; "zip": arhiva de pe Google Drive (pasul 4b)
 GDRIVE_FILE_ID = ""            # pentru SOURCE = "zip": ID-ul din linkul Drive (https://drive.google.com/file/d/<ID>/view)
+SHARED_LINK = ""               # calea folderului comun cu datele (din ghidul echipei), dacă ~/pulmognosis_data nu există încă
 EXCLUDE = "R01-080,R01-007"    # pacienții aplicației demo: ținuți în afara ORICĂRUI antrenament
 SEEDS = "42,43,44"             # rulări repetate; rezultatul principal e media predicțiilor lor
 LIDC_PATIENTS = 250            # pacienți LIDC-IDRI pentru preantrenarea U-Net
 WORKERS = 4                    # pacienți construiți în paralel la cuburi
+INCLUDE_NO_PET = True          # Lung-Dx: și pacienții fără PET (+188 pacienți, cel mult ~13 GB; fără ei lipsesc 32 din cei 61 scuamoși)
 BRANCH = ""                    # gol = rămâneți pe ramura curentă a clonei
 UNET_EXTRA = []                # opțiuni suplimentare pentru U-Net, de ex. ["--patch", "64"] dacă memoria GPU nu ajunge
 
 # ------------------------------------------------------------------ foldere
-RAW = {"nsclc": DATA / "raw" / "nsclc_radiogenomics", "lung_dx": DATA / "raw" / "lung_pet_ct_dx", "lidc": DATA / "raw" / "lidc_idri"}
+DATA = Path.home() / "pulmognosis_lab6"      # al vostru: aici se scrie tot (datele stau ÎN AFARA repository-ului)
+DATA_RO = Path.home() / "pulmognosis_data"   # comun, DOAR CITIRE (legătură către folderul altui cont sau propriile date din Etapa 2)
+DATA.mkdir(parents=True, exist_ok=True)
+LOGS = REPO / "logs"
+LOGS.mkdir(exist_ok=True)
+if SHARED_LINK:
+    print(workspace.link_shared(DATA_RO, SHARED_LINK))
+print(workspace.point_data_link(REPO / "data", DATA))   # data/ din repository -> DATA: scripturile își scriu acolo fișierele implicite
+
+RAW = {"nsclc": workspace.find_raw(DATA, DATA_RO, "nsclc_radiogenomics"),
+       "lung_dx": workspace.find_raw(DATA, DATA_RO, "lung_pet_ct_dx"),
+       "lidc": workspace.find_raw(DATA, DATA_RO, "lidc_idri")}
 NSCLC_CUBES = DATA / "processed" / "nsclc_radiogenomics"
 LUNGDX_CUBES = DATA / "processed" / "lung_pet_ct_dx"
 NSCLC_SEG, LIDC_SEG = DATA / "seg" / "nsclc", DATA / "seg" / "lidc"
-
-from pulmognosis import jobs
 
 def py(*args):
     return jobs.python_command(*args)
 
 print("Repository:", REPO)
-print("Date:      ", DATA)
+print("Date (scriere):      ", DATA)
+print("Date comune (citire):", DATA_RO, "(există)" if DATA_RO.exists() else "(nu există)")
 free = shutil.disk_usage(DATA).free / 1e9
 print(f"Spațiu liber pe disc: {free:.0f} GB (o cotă pe utilizator poate fi mai mică)")
-jobs.run("nvidia-smi --query-gpu=name,memory.total --format=csv")
+cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+ram_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9 if hasattr(os, "sysconf") else float("nan")
+print(f"Procesoare permise contului: {cpus} | RAM: {ram_gb:.0f} GB (verificați că e mașina aleasă la login)")
+jobs.run("nvidia-smi --query-gpu=name,memory.total,memory.used,utilization.gpu --format=csv")
 """)
 
 md("""
@@ -159,6 +174,17 @@ Alegeți **una** dintre rute, în `SOURCE` (celula 0):
   LIDC-IDRI (noduli, pentru preantrenarea U-Net). Lung-PET-CT-Dx se descarcă în două faze, ca să nu aducă ~100 GB de serii CT inutile.
 - **4b · `zip`**: arhiva de pe Google Drive. Conținutul ei se **diagnostichează** înainte de orice (celula de analiză spune ce este înăuntru
   și ce script urmează); dacă e doar setul Kaggle 2D, nu este un set 3D. Pentru o inspecție detaliată: `notebooks/00_inspect_dataset_zip.ipynb`.
+
+**Date comune.** Dacă NSCLC-Radiogenomics există deja în folderul comun (`DATA_RO`, doar citire), celula de mai jos îl arată ca „comun" și
+notebook-ul **nu îl mai descarcă**: cuburile CT + PET se construiesc din el în `DATA`. Cuburile din Etapa 2 din folderul comun (doar CT) nu se folosesc.
+Se descarcă doar ce lipsește (de obicei Lung-PET-CT-Dx și LIDC-IDRI).
+""")
+code("""
+# Ce date există și de unde se citesc (așteptat pentru NSCLC-Radiogenomics: 144 de pacienți)
+for name, folder in RAW.items():
+    n = sum(1 for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else 0
+    where = "COMUN, doar citire" if workspace.is_read_only(folder) else ("propriu" if folder.exists() else "nu există încă")
+    print(f"{name:8s} {n:4d} pacienți  {where:20s} {folder}")
 """)
 md("### 4a · IDC")
 code("""
@@ -166,9 +192,14 @@ code("""
 # se vede după faza 1 (rapoartele), cea de aici e o limită superioară.
 for dataset in ("nsclc", "lung_dx", "lidc"):
     print("=" * 30, dataset)
+    if workspace.is_read_only(RAW[dataset]):
+        print(f"folderul comun {RAW[dataset]} există și este doar pentru citire: se folosește ca atare, nu se descarcă")
+        continue
     args = ["scripts/download_idc.py", "--dataset", dataset, "--out", str(RAW[dataset]), "--dry-run"]
     if dataset == "lidc":
         args += ["--lidc-patients", str(LIDC_PATIENTS)]
+    if dataset == "lung_dx" and INCLUDE_NO_PET:
+        args += ["--include-no-pet"]
     jobs.run(py(*args), tail_lines=14)
 print(f"\\nSpațiu liber: {shutil.disk_usage(DATA).free / 1e9:.0f} GB")
 """)
@@ -183,11 +214,19 @@ if SOURCE != "idc":
 else:
     parts = []
     for dataset in DOWNLOAD:
+        if workspace.is_read_only(RAW[dataset]):
+            print(f"{dataset}: folderul comun {RAW[dataset]} e doar pentru citire, nu descarc")
+            continue
         args = ["scripts/download_idc.py", "--dataset", dataset, "--out", str(RAW[dataset])]
         if dataset == "lidc":
             args += ["--lidc-patients", str(LIDC_PATIENTS)]
+        if dataset == "lung_dx" and INCLUDE_NO_PET:
+            args += ["--include-no-pet"]
         parts.append(py(*args))
-    print("Descărcarea a pornit." if jobs.start("download", "; ".join(parts), LOGS, cwd=REPO) else "Descărcarea rulează deja.")
+    if not parts:
+        print("Nimic de descărcat.")
+    else:
+        print("Descărcarea a pornit." if jobs.start("download", "; ".join(parts), LOGS, cwd=REPO) else "Descărcarea rulează deja.")
 """)
 code("""
 # Progres descărcare: rulați oricând
@@ -196,7 +235,8 @@ for dataset, folder in RAW.items():
     if folder.exists():
         n = sum(1 for p in folder.iterdir() if p.is_dir())
         print(f"{dataset}: {n} foldere de pacienți")
-        jobs.run(f"du -sh {folder} 2>/dev/null")
+        if not workspace.is_read_only(folder):  # `du` pe folderul comun (zeci de mii de fișiere, NFS) durează minute
+            jobs.run(f"du -sh {folder} 2>/dev/null")
 print(f"Spațiu liber: {shutil.disk_usage(DATA).free / 1e9:.0f} GB")
 """)
 
@@ -258,7 +298,7 @@ if IMPORT_DIR.exists():
 md("""
 După analiză, **spuneți notebook-ului unde sunt datele** (o singură dată). Exemple, în funcție de ce a găsit celula de mai sus:
 
-- *DICOM*: mutați/legați folderele în `~/pulmognosis_data/raw/<set>/` (sau schimbați `RAW[...]` în celula 0) și continuați cu pasul 6;
+- *DICOM*: mutați/legați folderele în `~/pulmognosis_lab6/raw/<set>/` (sau schimbați `RAW[...]` în celula 0) și continuați cu pasul 6;
 - *cuburi `.npz`*: `NSCLC_CUBES = IMPORT_DIR / "calea/către/cuburi"` (și `LUNGDX_CUBES`), apoi sar peste cuburi (pasul 6) și merg la 7;
 - *volume de segmentare*: `NSCLC_SEG = IMPORT_DIR / "..."`, apoi sar la 8.
 """)
@@ -281,18 +321,19 @@ Fold-urile combinate (`configs/splits/combined_5fold.csv`) vin din repository ș
 """)
 code("""
 import urllib.request
-(DATA / "metadata").mkdir(exist_ok=True)
+names = ["NSCLCR01Radiogenomic_DATA_LABELS_2018-05-22_1500-shifted.csv",
+         "NSCLC_Radiogenomics-6-1-21-Version-4-nbia-digest.xlsx",
+         "statistics-clinical-20201221.xlsx"]
+state = workspace.copy_missing(DATA_RO / "metadata", DATA / "metadata", names)   # din folderul comun, dacă are fișierele
 base = "https://www.cancerimagingarchive.net/wp-content/uploads"
-for name in ["NSCLCR01Radiogenomic_DATA_LABELS_2018-05-22_1500-shifted.csv",
-             "NSCLC_Radiogenomics-6-1-21-Version-4-nbia-digest.xlsx",
-             "statistics-clinical-20201221.xlsx"]:
-    target = DATA / "metadata" / name
-    if not target.exists():
-        urllib.request.urlretrieve(f"{base}/{name}", target)
-print(sorted(p.name for p in (DATA / "metadata").iterdir()))
+for name in names:
+    if state[name] == "lipsește":
+        urllib.request.urlretrieve(f"{base}/{name}", DATA / "metadata" / name)
+print(state)
 
 jobs.run(py("scripts/build_cohort.py"))
-jobs.run(py("scripts/train_clinical.py"))
+# modelul A pentru aplicație se scrie în runs/, nu peste models/clinical_lr.json (fișier urmărit de git: ar murdări clona și ar include pacienții demo)
+jobs.run(py("scripts/train_clinical.py", "--exclude", EXCLUDE, "--model-out", "runs/model_a_clinical/clinical_lr.json"))
 splits = REPO / "configs" / "splits" / "combined_5fold.csv"
 assert splits.exists(), "lipsește configs/splits/combined_5fold.csv: faceți git pull pe ramura corectă"
 import pandas as pd
@@ -309,7 +350,7 @@ desenată → centrul tumorii → cubul. PET-ul: dacă e în același sistem de 
 dacă înregistrarea nu trece controlul de calitate, cubul rămâne fără PET (`has_pet = False`), nu cu un PET nealiniat.
 """)
 code("""
-THREADS = max(1, (os.cpu_count() or 4) // (WORKERS * 2))    # fire ITK pe lucrător: două seturi pot rula în același timp
+THREADS = max(1, cpus // (WORKERS * 2))    # fire ITK pe lucrător; `cpus` = procesoarele permise contului, nu ale întregii mașini
 for name, raw, out, dataset in [("cubes_nsclc", RAW["nsclc"], NSCLC_CUBES, "nsclc"),
                                 ("cubes_lung_dx", RAW["lung_dx"], LUNGDX_CUBES, "lung_dx")]:
     if not raw.exists():
@@ -561,15 +602,20 @@ md("""
 ### [OPȚIONAL] Eliberarea spațiului
 
 DICOM-ul brut e cel mai mare consumator de spațiu. După ce cuburile și volumele sunt verificate **și nu mai aveți nevoie de ele**, puteți șterge
-folderele brute (se pot descărca din nou). Nu ștergeți cuburile / volumele: antrenările le citesc pe ele.
+folderele brute **descărcate de voi** (se pot descărca din nou). Folderul comun (`DATA_RO`) nu se șterge niciodată: celula refuză orice folder
+care nu e real și în `DATA`. Nu ștergeți cuburile / volumele: antrenările le citesc pe ele.
 """)
 code("""
 CONFIRM_DELETE_RAW = False      # puneți True doar dacă sunteți sigur
 if CONFIRM_DELETE_RAW:
     for name, folder in RAW.items():
-        if folder.exists():
+        if not folder.exists():
+            continue
+        if workspace.safe_to_delete(folder, DATA):
             shutil.rmtree(folder)
             print("șters:", folder)
+        else:
+            print("NU șterg (nu e un folder propriu din DATA):", folder)
 else:
     print("Nimic șters (CONFIRM_DELETE_RAW = False).")
 print(f"Spațiu liber: {shutil.disk_usage(DATA).free / 1e9:.0f} GB")
