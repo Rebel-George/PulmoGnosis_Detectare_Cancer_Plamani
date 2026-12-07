@@ -110,3 +110,28 @@ def test_the_demo_patients_are_excluded_by_default_and_the_settings_are_in_the_f
     assert "SOURCE" in first and "GDRIVE_FILE_ID" in first
     demo = re.search(r'PATIENTS = \(("R01-\d+"), ("R01-\d+")\)', (ROOT / "scripts" / "download_demo_cases.py").read_text())
     assert demo and {demo.group(1).strip('"'), demo.group(2).strip('"')} == {"R01-080", "R01-007"}
+
+
+def _code_without_comments():
+    for i, cell in enumerate(_cells()):
+        if cell["cell_type"] == "code":
+            yield i, re.sub(r"(?m)\s+#.*$", "", _source(cell))
+
+
+def test_the_shared_read_only_folder_is_only_ever_a_source():
+    """DATA_RO is read from (raw DICOM, metadata) or named as the place a link is created; nothing is written, moved or deleted there."""
+    allowed = (r"^DATA_RO = ", r"workspace\.find_raw\(DATA, DATA_RO, ", r"workspace\.link_shared\(DATA_RO, SHARED_LINK\)",
+               r"workspace\.copy_missing\(DATA_RO / \"metadata\", DATA / \"metadata\"", r"^print\(\"Date comune \(citire\):\", DATA_RO,")
+    for i, source in _code_without_comments():
+        for line in source.splitlines():
+            if "DATA_RO" in line:
+                assert any(re.search(pattern, line.strip()) for pattern in allowed), f"cell {i} uses DATA_RO in a way that may write: {line.strip()}"
+
+
+def test_raw_folders_are_deleted_only_through_the_guard_and_the_clinical_model_never_overwrites_the_tracked_file():
+    for i, source in _code_without_comments():
+        if "rmtree" in source:
+            assert "workspace.safe_to_delete(folder, DATA)" in source, f"cell {i} deletes without the guard"
+        if "train_clinical.py" in source:
+            assert '"--model-out"' in source and '"--exclude", EXCLUDE' in source, f"cell {i} would overwrite models/clinical_lr.json"
+        assert "link.symlink_to" not in source  # the repository's data link is handled by workspace.point_data_link

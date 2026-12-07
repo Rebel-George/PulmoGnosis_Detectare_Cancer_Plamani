@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--bootstrap", type=int, default=2000)
     parser.add_argument("--exclude", default="", help="comma-separated patient IDs left out of the exported model")
+    parser.add_argument("--model-out", default="", help="where to write the app model (default models/clinical_lr.json, a tracked file)")
     args = parser.parse_args()
 
     cohort = pd.read_csv(args.cohort, dtype={"patient_id": str})
@@ -73,7 +74,7 @@ def main() -> None:
     if held_out:
         print(f"Final model fitted without {len(held_out)} held-out patients: {', '.join(held_out)}")
     model.cv_auc = {t: [r["auc"], *r["auc_ci95"]] for t, r in results.items()}
-    model_path = model.save()
+    model_path = model.save(args.model_out) if args.model_out else model.save()
     print(f"Saved metrics to {out}/ and the app model to {model_path}")
 
 
