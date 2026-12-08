@@ -193,7 +193,6 @@ e o legătură simbolică spre el, creată de notebook).
 | LIDC-IDRI, ~150 pacienți | Re-eșantionat la 1 mm, comprimat → brutele șterse | ~20 GB vârf, ~8 GB păstrat |
 | Mediu Python + PyTorch + MONAI | — | ~10 GB |
 | Cuburi, greutăți, rezultate | Păstrat | ~10–15 GB |
-| Arhiva `lungs_dataset.zip` de pe Drive (fără etichete, incompletă) | Nedezarhivată; prima care se șterge dacă e nevoie de spațiu | ~49 GB |
 | **Vârf total** | | **~170–180 GB din 250 GB** |
 
 Verificați spațiul cu `df -h ~` și `du -sh ~/pulmognosis_data/*`.
@@ -290,7 +289,7 @@ Verificați spațiul cu `df -h ~` și `du -sh ~/pulmognosis_data/*`.
 | `src/pulmognosis/segmentation/` | 3D U-Net (1,5 mm, patch 96³), antrenare, inferență cu fereastră glisantă, `locate_tumour` |
 | `src/pulmognosis/evaluation/` (adaus) | `delong.py`, `calibration.py` (Platt), `baselines.py`, `report.py` (tabele LaTeX din rulări) |
 | `src/pulmognosis/explain.py`, `inference_trained.py` | Grad-CAM; `TrainedPredictor` (U-Net + clasificator, cu revenire la modelele simple; regula `choose_source`) |
-| `src/pulmognosis/data/bundle.py`, `jobs.py`, `checkpoint_io.py` | Arhivă ZIP: verificare CRC + extragere sigură; joburi în fundal pentru notebook; checkpoint-uri doar cu date simple, citite cu `weights_only=True` |
+| `src/pulmognosis/jobs.py`, `checkpoint_io.py` | Joburi în fundal pentru notebook; checkpoint-uri doar cu date simple, citite cu `weights_only=True` |
 | `scripts/` (adaus) | `download_idc.py`, `build_seg_dataset.py`, `train_unet.py`, `train_multitask.py`, `run_ablation.py`, `run_baselines.py`, `make_report_tables.py`, `export_for_app.py`, `make_lab6_notebook.py` |
 | `configs/experiments/ablation.json` | Toate experimentele Etapei 5 (ablatii, modele simple, validare externă) și tabelele rezultate din ele |
 | `notebooks/lab6_jupyterhub.ipynb` | Procedura Lab 6 pe server (§10.5); generat de `scripts/make_lab6_notebook.py` |

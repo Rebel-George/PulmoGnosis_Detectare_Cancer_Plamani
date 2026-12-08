@@ -237,7 +237,7 @@ fină a rețelei 3D pe ~140 de pacienți nu învață, iar trăsăturile fixe cu
 Pe ramura de lucru Lab 6 sunt implementate, **testate pe date sintetice și pe pacienți reali, dar nerulate la scară**:
 
 - **date**: indexul DICOM pe baza antetelor, registrarea rigidă PET → CT cu control de calitate, cuburile CT + PET pentru
-  NSCLC-Radiogenomics și Lung-PET-CT-Dx, descărcarea selectivă din IDC, importul sigur al arhivei ZIP;
+  NSCLC-Radiogenomics și Lung-PET-CT-Dx, descărcarea selectivă din IDC;
 - **modele**: 3D U-Net pentru localizarea tumorii (preantrenare pe LIDC-IDRI) și clasificatorul 3D multi-sarcină
   (histologie, EGFR, KRAS; CT + PET + date clinice; pierdere mascată);
 - **evaluare**: validare încrucișată și externă, modele simple de comparație (inclusiv o verificare de scurtătură pe parametrii de achiziție),
