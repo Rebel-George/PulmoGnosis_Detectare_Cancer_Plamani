@@ -50,8 +50,8 @@ Săptămânile sunt numerotate de la **S1 = 26 oct. – 1 nov. 2026**.
 | Etapa | Termen | Aplicație | Pct. | Raport | Pct. | Stare |
 |---|---|---|---|---|---|---|
 | **1** | **Lab 2** — S1 (26 oct. – 1 nov.) | Flow-ul de bază | 10 | Funcționalitățile aplicației; descrierea plastică și formală a problemei; *related work*, instrumente și tehnologii | 5 | 🟡 Aproape gata |
-| **2** | **Lab 3** — S3 (9–15 nov.) | Algoritm inteligent + date puține | 5 | Algoritmul, metodologia experimentală, rezultate | 5 | ✅ Gata (modelele A, B, C pe 40 de pacienți; tag `etapa-2`) |
-| **3** | **Lab 4** — S5 (23–29 nov.) | Algoritm inteligent + date reale / *benchmark* | 5 | Metodologie, rezultate, **comparație cu SOTA** (cele mai bune rezultate publicate) | 5 | 🟡 Parțial: toți pacienții NSCLC-Radiogenomics, sondă liniară, EGFR/KRAS din imagine, verificarea Kaggle, tabel SOTA, modelul C în aplicație (histologie); lipsesc registrarea PET, Lung-PET-CT-Dx, radiomica |
+| **2** | **Lab 3** — S3 (9–15 nov.) | Algoritm inteligent + date puține | 5 | Algoritmul, metodologia experimentală, rezultate | 5 | ✅ Gata (modelele A și C pe 40 de pacienți; tag `etapa-2`) |
+| **3** | **Lab 4** — S5 (23–29 nov.) | Algoritm inteligent + date reale / *benchmark* | 5 | Metodologie, rezultate, **comparație cu SOTA** (cele mai bune rezultate publicate) | 5 | 🟡 Parțial: toți pacienții NSCLC-Radiogenomics, sondă liniară, EGFR/KRAS din imagine, tabel SOTA, modelul C în aplicație (histologie); lipsesc registrarea PET, Lung-PET-CT-Dx, radiomica |
 | **4** | **Lab 5** — S7 (7–13 dec.) | Îmbunătățirea algoritmului | 10 | Îmbunătățirile: metodologie, rezultate, analize comparative | 10 | 🟡 Parțial: 2 îmbunătățiri + ablație cu 4 variante (histologie); lipsesc CT+PET, fuziunea clinică, multi-task, U-Net pe LIDC |
 | **5** | **Lab 6** — ~S11 (4–10 ian.) | Integrarea modelului în aplicație (5) + noi îmbunătățiri (10) + **teaser video** (5) | 20 | Analiza statistică a rezultatelor (10) + slide-uri, draft (10) | 20 | 🟡 **Codul e gata, antrenarea nu a fost rulată**: pregătirea datelor (inclusiv registrarea PET), U-Net, clasificatorul multi-sarcină, experimentele, DeLong, Grad-CAM, aplicația cu modelele încărcate, notebook-ul `lab6_jupyterhub.ipynb`. Lipsesc: rularea pe server (§10.5), cifrele din raport, video, slide-uri |
 | **6** | **Lab 7** — ~S13 (18–24 ian.) | **Demo cu clienți** = pitch + demo aplicație | 10 | Analiza SWOT și concluzii + slide-uri, versiune finală | 10 | ⬜ |
@@ -131,7 +131,6 @@ Toate seturile sunt publice, anonimizate, pe **TCIA** (The Cancer Imaging Archiv
 | **NSCLC-Radiogenomics** | 211 | 98 GB | CT, PET (201), SEG (144) | EGFR, KRAS, histologie, vârstă, gen, fumat | Singura sursă pentru mutații | 2, 3, 4, 5 |
 | **Lung-PET-CT-Dx** | 355 | 127 GB | CT, PET (parțial) | Histologie, casete în jurul tumorii, vârstă, gen, fumat | Histologie (mai multe date), validare externă | 3, 4, 5 |
 | **LIDC-IDRI** | 1010 | 133 GB | CT | Contururi de noduli (până la 4 radiologi) | Antrenarea U-Net (localizare) | 4, 5 |
-| Kaggle *Chest CT-Scan images* | ~1000 imagini 2D | 125 MB | JPG/PNG | 4 clase (3 tipuri + normal) | Doar baseline 2D | 2 |
 
 ### 3.2 NSCLC-Radiogenomics — detalii verificate
 
@@ -182,11 +181,7 @@ Toate seturile sunt publice, anonimizate, pe **TCIA** (The Cancer Imaging Archiv
   care indică folderul DICOM). Alternativ: subsetul **LUNA16** (888 scanări, pregătit pentru detecție).
 - Folosit doar pentru localizare (U-Net). Nu are PET, histologie sau mutații.
 
-### 3.5 Kaggle *Chest CT-Scan images* (mohamedhanyyy)
-- <https://www.kaggle.com/datasets/mohamedhanyyy/chest-ctscan-images> — necesită cont Kaggle.
-- Imagini 2D JPG/PNG, fără HU, **fără ID de pacient** ⇒ risc de *data leakage*. Doar baseline 2D, raportat ca atare.
-
-### 3.6 Spațiu pe disc (server: 250 GB)
+### 3.5 Spațiu pe disc (server: 250 GB)
 Regula: **datele brute se păstrează doar unde sunt refolosite**; restul se descarcă pe loturi, se procesează și
 se șterg brutele. Toate datele stau în `~/pulmognosis_data/` (în afara repository-ului; `data/` din repository
 e o legătură simbolică spre el, creată de notebook).
@@ -196,7 +191,6 @@ e o legătură simbolică spre el, creată de notebook).
 | NSCLC-Radiogenomics, 144 pacienți (CT + SEG + PET + CT-ul studiului PET) | **Brut, păstrat** (refolosit în etapele 2–5) | ~60–70 GB (exact: celula 4 din notebook) |
 | Lung-PET-CT-Dx (127 GB brut) | Loturi de ~50 pacienți → cuburi → brutele șterse | ~20 GB vârf, ~3 GB păstrat |
 | LIDC-IDRI, ~150 pacienți | Re-eșantionat la 1 mm, comprimat → brutele șterse | ~20 GB vârf, ~8 GB păstrat |
-| Kaggle | Păstrat | 0,1 GB |
 | Mediu Python + PyTorch + MONAI | — | ~10 GB |
 | Cuburi, greutăți, rezultate | Păstrat | ~10–15 GB |
 | Arhiva `lungs_dataset.zip` de pe Drive (fără etichete, incompletă) | Nedezarhivată; prima care se șterge dacă e nevoie de spațiu | ~49 GB |
@@ -286,7 +280,6 @@ Verificați spațiul cu `df -h ~` și `du -sh ~/pulmognosis_data/*`.
 | `src/pulmognosis/data/seg.py` | Citirea măștilor DICOM SEG: CT-ul de referință, centrul și extinderea tumorii în mm |
 | `scripts/build_cubes.py` | Pacient → SEG → CT → cub 128³ (doar CT în Etapa 2) → `.npz` + `build_log.csv` |
 | `src/pulmognosis/classification/model3d.py`, `dataset.py`, `scripts/train_model3d.py` | Modelul C: 3D ResNet-18 (MedicalNet), validare încrucișată cu oprire timpurie, model final |
-| `scripts/train_cnn2d.py` | Modelul B: ResNet-18 2D (ImageNet) pe Kaggle |
 | `notebooks/etapa2_jupyterhub.ipynb` | Procedura Etapei 2 pe server (secțiunea 10) |
 | `app/streamlit_app.py`, `app/rendering.py` | Aplicația; vorbește cu modelele **doar** prin `get_predictor()` |
 | `tests/` | Teste pentru intensități, geometrie, serii DICOM, pipeline-ul complet pe fantomă, modele, antrenare, aplicație (`AppTest`), notebook |
@@ -347,12 +340,11 @@ Pentru un model nou: scrieți o clasă cu aceste două metode în `src/pulmognos
 
 ### Etapa 2 → Lab 3 (S2–S3) — 10 puncte: „algoritm inteligent + small data"
 
-**Obiectiv:** trei modele reale pe date puține; unul dintre ele intră în aplicație.
+**Obiectiv:** două modele reale pe date puține; unul dintre ele intră în aplicație.
 
 | # | Algoritm | Date | Prezice | În aplicație? |
 |---|---|---|---|---|
 | **A** | Regresie logistică pe vârstă, gen, fumat | Tabelul clinic NSCLC-Radiogenomics (~172 cu EGFR cunoscut) | EGFR, KRAS | ✅ |
-| **B** | CNN 2D (ResNet-18 pre-antrenat ImageNet, ajustat fin) | Kaggle, ~1000 imagini | Histologie (3 + normal) | ❌ (doar raport) |
 | **C** | 3D ResNet-18 (MedicalNet) pe cubul 128³ | **~40 de pacienți** NSCLC-Radiogenomics cu SEG, aleși stratificat după histologie | Adenocarcinom vs. scuamos | ❌ (doar raport) |
 
 **Sarcini, în ordine:**
@@ -368,17 +360,16 @@ Pentru un model nou: scrieți o clasă cu aceste două metode în `src/pulmognos
    histologia rămâne *placeholder* marcat; localizarea rămâne euristică. Teste în `tests/test_stage2.py`.
 6. 🟡 **Date pentru modelul C** — cod gata și testat (`idc.py`, `seg.py`, `build_cubes.py`); **de rulat pe server**
    (notebook, celulele 4–7): toți cei 144 de pacienți cu SEG (serverul are spațiu), cuburi doar CT, verificare vizuală.
-7. 🟡 **Modelul B** pe Kaggle — cod gata (`train_cnn2d.py`); de rulat pe server (celula 10, necesită o cheie API Kaggle: `~/.kaggle/access_token` sau `kaggle.json`).
-8. 🟡 **Modelul C**, **doar CT** — cod gata (`train_model3d.py`); de rulat pe server: pe 40 de pacienți (cerința
+7. 🟡 **Modelul C**, **doar CT** — cod gata (`train_model3d.py`); de rulat pe server: pe 40 de pacienți (cerința
    „small data", celula 8) și pe toți (celula 9).
-9. **Raport** (secțiunea „Metodologia experimentală" + o subsecțiune „Etapa 2: rezultate pe date puține"):
-   descrierea algoritmilor A, B, C, a datelor, a fold-urilor și a metricilor; tabelul de rezultate cu IÎ și
+8. **Raport** (secțiunea „Metodologia experimentală" + o subsecțiune „Etapa 2: rezultate pe date puține"):
+   descrierea algoritmilor A și C, a datelor, a fold-urilor și a metricilor; tabelul de rezultate cu IÎ și
    numărul de pacienți/pozitivi.
-10. Tag `etapa-2`.
+9. Tag `etapa-2`.
 
 **Aplicația după Etapa 2:** EGFR/KRAS reale (doar din date clinice); histologie *placeholder*; localizare euristică.
 
-**De aprobat înainte:** PyTorch cu CUDA (~2,5 GB), ~18 GB de scanări (pe loturi), greutățile MedicalNet (~100–200 MB), cont Kaggle.
+**De aprobat înainte:** PyTorch cu CUDA (~2,5 GB), ~18 GB de scanări (pe loturi), greutățile MedicalNet (~100–200 MB).
 
 **Așteptări:** modelul C va fi slab, cu IÎ largi — normal pentru „small data". Comparația importantă: imaginile vs. modelul A.
 
@@ -536,7 +527,7 @@ teaser video, slide-uri draft.
 ```
 S1  │ S2   S3 │ S4   S5 │ S6   S7 │ S8   S9   S10  S11 │ S12  S13
 E1  │ Etapa 2 │ Etapa 3 │ Etapa 4 │ Etapa 5 (vacanța) │ Etapa 6
-    │ A, B, C │ PET reg.│ ablații │ integrare, stat., │ pitch,
+    │ A și C  │ PET reg.│ ablații │ integrare, stat., │ pitch,
     │ ~40 pac.│ date    │ + U-Net │ video, slide-uri  │ demo, SWOT
     │         │ complete│  LIDC   │                   │
 ```
@@ -630,9 +621,8 @@ laptop: cod + teste (date sintetice) ──commit + push──► GitHub ──g
 | 7 | **Verificare vizuală** (tumora în centrul fiecărui cub) | listă de pacienți problematici | 5 min |
 | 8 | Modelul C pe 40 de pacienți (cerința „small data") | `runs/model_c_histology_40/` | ~30 min |
 | 9 | Modelul C pe toți pacienții, **în fundal** (`logs/model_c_all.log`) + progres | `runs/model_c_histology_all/` | 1–3 h |
-| 10 | Kaggle (necesită cheia API: `access_token` sau `kaggle.json`) + modelul B | `runs/model_b_cnn2d/` | ~30 min |
-| 11 | Tabelul de rezultate (formatat pentru raport) | tabel | secunde |
-| 12 | Arhiva `~/pulmognosis_rezultate_etapa2.zip` (fără date de pacient, fără greutăți) | de descărcat pe laptop | secunde |
+| 10 | Tabelul de rezultate (formatat pentru raport) | tabel | secunde |
+| 11 | Arhiva `~/pulmognosis_rezultate_etapa2.zip` (fără date de pacient, fără greutăți) | de descărcat pe laptop | secunde |
 
 Fiecare rulare de antrenare salvează în `runs/<nume>/`: `metrics.json` (AUC cu IÎ, F1, sens./spec., numărul de
 pacienți/pozitivi pe fold), `oof.csv` (predicțiile *out-of-fold*), `history.json`, `config.json` și
@@ -640,7 +630,7 @@ pacienți/pozitivi pe fold), `oof.csv` (predicțiile *out-of-fold*), `history.js
 
 ### 10.3 După rulare
 1. Descărcați `~/pulmognosis_rezultate_etapa2.zip` (browserul de fișiere JupyterHub → click dreapta → *Download*).
-2. Pe laptop: copiați cifrele din tabelul de la celula 11 în raport (secțiunea „Etapa 2: rezultate pe date puține")
+2. Pe laptop: copiați cifrele din tabelul de la celula 10 în raport (secțiunea „Etapa 2: rezultate pe date puține")
    și bifați „Gata când" din Etapa 2.
 3. Dacă un pas eșuează: jurnalul din `logs/` și eroarea din celulă spun de ce; pacienții eșuați la cuburi sunt în
    `build_log.csv` (coloana `error`).

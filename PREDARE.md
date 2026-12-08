@@ -16,7 +16,6 @@ cap-coadă pe pacienți reali, cu modele antrenate.
 |---|---|---|
 | Aplicația (5 pași: încărcare → vizualizare → date clinice → localizare → rezultate) | `app/streamlit_app.py` | funcționează pe date reale |
 | **Modelul A** — regresie logistică pe vârstă, gen, fumat → EGFR, KRAS | `models/clinical_lr.json` | EGFR AUC 0,72 (0,62–0,81); KRAS 0,55 (0,45–0,65) |
-| **Modelul B** — ResNet-18 2D pe setul Kaggle (4 clase) | doar pe server | acuratețe 0,90 pe imaginile de test fără copii; doar comparație |
 | **Modelul C** — 3D ResNet-18 MedicalNet fix + regresie logistică → adenocarcinom vs. scuamos | `models/histology_probe.json` | AUC 0,64 (0,53–0,74); EGFR/KRAS din imagine ≈ 0,5 |
 | Preprocesare (HU, SUV, cuburi 128³ de 0,75 mm) + 39 de teste | `src/pulmognosis/`, `tests/` | toate testele trec |
 | Notebook-ul de pe server (descărcare, cuburi, antrenare, tabel) | `notebooks/etapa2_jupyterhub.ipynb` | rulat cap-coadă |
@@ -90,8 +89,7 @@ este în [PLAN.md, secțiunea 10](PLAN.md); pe scurt:
 2. **Kernel-ul trebuie să fie `venv`**, creat de primele celule; kernel-ul implicit (Python-ul
    sistemului) nu permite instalarea pachetelor.
 3. Rulezi celulele în ordine: descărcarea NSCLC-Radiogenomics (~68 GB, ~15 min), cuburile (~50 min),
-   modelul A, modelul C (sonda liniară, ~1 min), modelul B (are nevoie de o cheie API Kaggle salvată de
-   tine în `~/.kaggle/access_token`, niciodată în repository), tabelul de rezultate.
+   modelul A, modelul C (sonda liniară, ~1 min), tabelul de rezultate.
 4. Codul se schimbă **doar pe laptop**: laptop → GitHub → `git pull` pe server. Înainte de `git pull`,
    notebook-ul de pe server (care are rezultate salvate în el) trebuie pus deoparte cu
    `git stash push -- notebooks/etapa2_jupyterhub.ipynb`.
@@ -119,8 +117,6 @@ pacienți): `python scripts/probe_model3d.py --cubes <cuburi> --out runs/model_c
   diferite): C este fixat dinainte la 1,0, ca la modelul A.
 - **Pragul de decizie trebuie să fie 0,5** când clasele sunt ponderate în pierdere (prevalența ca prag
   clasifica aproape totul drept scuamos).
-- **Setul Kaggle are 16% din imaginile de test copiate din antrenare** (49 din 54 de imagini „normal"):
-  rezultatele modelului B se raportează pe imaginile fără copii (`scripts/check_kaggle_leakage.py`).
 - **Ablația modelului C:** pre-antrenarea MedicalNet și normalizarea intrării nu contează; contextul din
   jurul tumorii contează (decupajul de 48 mm coboară AUC-ul la nivelul întâmplării).
 - **Varianta principală a fost aleasă înainte de rezultate**; restul variantelor sunt raportate ca

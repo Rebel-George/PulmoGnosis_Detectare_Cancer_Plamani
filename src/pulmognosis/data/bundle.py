@@ -134,7 +134,7 @@ class Layout:
         if c.get("nifti"):
             return "NIfTI files found: this project reads DICOM or its own .npz; a converter would be needed."
         if c.get("images"):
-            return "Only 2D images found: that is the Kaggle slice set of model B, not a 3D dataset."
+            return "Only 2D images found: this project needs 3D CT (DICOM) or its own .npz cubes."
         return "Nothing recognisable found; run notebooks/00_inspect_dataset_zip.ipynb on the zip to see its contents."
 
 

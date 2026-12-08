@@ -106,7 +106,6 @@ Toate seturile sunt publice, anonimizate și descărcabile din **TCIA** (*The Ca
 | **LIDC-IDRI** | 1010 | CT | Noduli conturați de până la 4 radiologi | **Etapa 1**: antrenarea segmentării; pre-antrenarea encoderului 3D |
 | **NSCLC-Radiogenomics** | 211 | CT, PET (201), măști tumorale (144) | EGFR (43 mutanți / 172 cunoscuți), KRAS (38 / 171), histologie, vârstă, gen, fumat | **Etapa 2**: singura sursă pentru mutații; ajustarea Etapei 1 |
 | **Lung-PET-CT-Dx** | 355 | CT, PET (parțial) | Histologie din biopsie (251 adeno, 61 scuamos, 38 celule mici, 5 celule mari), casete în jurul tumorii, vârstă, gen, fumat | **Etapa 2**: histologie; ajustarea Etapei 1 |
-| Kaggle Chest CT-Scan | ~1000 imagini 2D | JPG/PNG | 4 clase (3 tipuri + normal) | Doar *baseline* 2D de comparație (fără ID de pacient, fără HU) |
 
 **Total pentru histologie:** ~560 pacienți. **Total pentru mutații:** ~170 pacienți.
 
@@ -195,7 +194,6 @@ este suprapusă peste CT, ca medicul să verifice că modelul „s-a uitat" la t
 | Metrici secundare | F1, sensibilitate, specificitate; *balanced accuracy* pentru histologie | Utile când clasele sunt dezechilibrate |
 | Baseline 1 | Regresie logistică pe date clinice | Modelul complex trebuie să bată un model simplu care vede doar vârsta, genul și fumatul |
 | Baseline 2 | **Radiomică** (sute de măsurători clasice de formă și textură, calculate cu PyRadiomics) + regresie logistică | Abordarea „clasică" din literatură |
-| Baseline 3 | CNN 2D pe setul Kaggle | Comparație cu abordarea pe imagini 2D |
 | Studiu de ablație | doar imagine / doar clinic / doar CT / CT+PET / complet / cu și fără multi-task | Măsoară contribuția fiecărei componente (*ablație* = eliminarea pe rând a câte unei părți) |
 | Validare externă | Antrenare histologie pe Lung-PET-CT-Dx (China), testare pe NSCLC-Radiogenomics (SUA) | Măsoară *domain shift* (scăderea performanței când se schimbă spitalul, scanerul sau populația) |
 | Comparații statistice | Testul DeLong pentru diferențe de AUC | Spune dacă o variantă e *semnificativ* mai bună, nu doar întâmplător |
@@ -214,7 +212,7 @@ Calendarul detaliat, rolurile din echipă și reperele sunt în [PLAN.md](PLAN.m
 | Etapă | Conținut | Rezultat livrabil |
 |---|---|---|
 | **1. Flow-ul de bază** | Aplicația demo (încărcare DICOM → vizualizare CT+PET → panou de rezultate) cu model *placeholder*; tabelul de cohortă | Aplicație funcțională cap-coadă, fără model antrenat |
-| **2. Date puține** | Preprocesare pe un lot mic; regresie logistică clinică; CNN 2D pe Kaggle; primul model 3D | Primele rezultate reale pe date puține |
+| **2. Date puține** | Preprocesare pe un lot mic; regresie logistică clinică; primul model 3D | Primele rezultate reale pe date puține |
 | **3. Date reale** | Etapa 2 (histologie + EGFR/KRAS) pe seturile complete; baseline radiomic; comparație cu literatura | Rezultate cu intervale de încredere, comparate cu SOTA |
 | **4. Îmbunătățiri** | Pre-antrenare MedicalNet, PET, date clinice, multi-task, augmentare — cu ablații | Tabel comparativ al îmbunătățirilor |
 | **5. Integrare** | Etapa 1 (3D U-Net) în aplicație → pipeline complet; validare externă; Grad-CAM; analiză statistică; video | Aplicație finală pentru un pacient nou, fără adnotări |
@@ -222,19 +220,17 @@ Calendarul detaliat, rolurile din echipă și reperele sunt în [PLAN.md](PLAN.m
 
 ### Stadiul curent (după etapele 3 și 4)
 
-Trei modele antrenate pe date publice; AUC între 0,5 (întâmplare) și 1, cu interval de încredere 95%,
+Două modele antrenate pe date publice; AUC între 0,5 (întâmplare) și 1, cu interval de încredere 95%,
 validare încrucișată în 5 fold-uri la nivel de pacient. Detaliile sunt în raportul tehnic.
 
 | Model | Date | Ce prezice | Rezultat | Rol |
 |---|---|---|---|---|
 | **A** — regresie logistică pe vârstă, gen, fumat | NSCLC-Radiogenomics, 172 / 171 pacienți | EGFR, KRAS | EGFR 0,72 (0,62–0,81); KRAS 0,55 (0,45–0,65) | ramura clinică; în aplicație |
-| **B** — ResNet-18 2D (ImageNet) | Kaggle Chest CT-Scan, 1000 de imagini 2D | 4 clase | acuratețe 0,90 pe imaginile de test fără copii din antrenare | doar comparație |
 | **C** — 3D ResNet-18 MedicalNet fix + regresie logistică | NSCLC-Radiogenomics, 141 pacienți cu mască | adenocarcinom vs. scuamos | 0,64 (0,53–0,74); EGFR/KRAS din imagine ≈ 0,5 | ramura de imagine; în aplicație |
 
 Ce am aflat până acum: datele clinice sunt cel mai bun predictor pentru EGFR; imaginea CT are un semnal
 histologic slab, care depinde de țesutul din jurul tumorii și nu de pre-antrenarea rețelei; ajustarea
-fină a rețelei 3D pe ~140 de pacienți nu învață, iar trăsăturile fixe cu un model liniar sunt mai stabile;
-setul Kaggle are 16% din imaginile de test copiate din antrenare.
+fină a rețelei 3D pe ~140 de pacienți nu învață, iar trăsăturile fixe cu un model liniar sunt mai stabile.
 
 ### Lab 6: codul e gata, antrenarea încă nu
 
