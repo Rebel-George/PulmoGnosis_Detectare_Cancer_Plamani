@@ -23,10 +23,19 @@ CHANNELS = (16, 32, 64, 128, 256)
 
 
 def build_unet(channels: tuple[int, ...] = CHANNELS) -> torch.nn.Module:
+    """MONAI UNet with `channels[0]` output features, then a plain 1x1x1 convolution to one logit.
+
+    With residual units MONAI's top layer applies instance norm and PReLU to its output; with a single output
+    channel that normalised the logit map itself and capped the tumour probability below 0.5. The extra
+    convolution keeps the logits free.
+    """
     from monai.networks.nets import UNet
 
-    return UNet(spatial_dims=3, in_channels=1, out_channels=1, channels=channels,
-                strides=(2,) * (len(channels) - 1), num_res_units=1, norm="INSTANCE")
+    return torch.nn.Sequential(
+        UNet(spatial_dims=3, in_channels=1, out_channels=channels[0], channels=channels,
+             strides=(2,) * (len(channels) - 1), num_res_units=1, norm="INSTANCE"),
+        torch.nn.Conv3d(channels[0], 1, kernel_size=1),
+    )
 
 
 # ------------------------------------------------------------------------------------ volumes

@@ -238,3 +238,23 @@ def test_train_unet_script_refuses_patients_without_a_fold(tmp_path):
     with pytest.raises(SystemExit, match="no fold"):
         script.main(["--nsclc-volumes", str(nsclc), "--splits", str(splits), "--out", str(tmp_path / "run"),
                      "--iterations", "2", "--patch", "32", "--channels", "8,16,32", "--amp", "off"])
+
+
+def test_unet_can_become_confident_on_a_small_tumour():
+    """The output must not pass through a normalisation layer: with one output channel, MONAI's UNet
+    (num_res_units > 0) normalises the logits themselves, which capped the tumour probability below 0.5."""
+    torch.manual_seed(0)
+    model = build_unet(TINY)
+    x = torch.rand(1, 1, *SMALL)
+    y = torch.zeros(1, 1, *SMALL)
+    y[..., 14:18, 14:18, 14:18] = 1.0  # 64 of 32768 voxels, the share of a small tumour in a patch
+    x = x * 0.2 + y * 0.6
+    optimiser = torch.optim.Adam(model.parameters(), lr=3e-3)
+    loss_fn = torch.nn.BCEWithLogitsLoss()
+    for _ in range(150):
+        optimiser.zero_grad()
+        loss_fn(model(x), y).backward()
+        optimiser.step()
+    with torch.no_grad():
+        p = torch.sigmoid(model.eval()(x))
+    assert p[y > 0].min() > 0.5 and p[y == 0].max() < 0.5
