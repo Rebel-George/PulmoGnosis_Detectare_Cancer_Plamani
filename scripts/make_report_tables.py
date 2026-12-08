@@ -48,8 +48,11 @@ def main(argv=None) -> None:
     write("extern", auc_table(args.runs, EXTERNAL, "histology",
                               "Validare externă a clasificării histologice: antrenare într-un spital, test în celălalt.",
                               "tab:extern"))
+    unet = load_run(args.runs, "unet")
+    lung = {"patients": unet["patients"], **unet["lung_filter"]} if unet and "lung_filter" in unet else None
     write("segmentare", segmentation_table(
-        [("3D U-Net (validare încrucișată, 5 pliuri)", load_run(args.runs, "unet"))],
+        [("3D U-Net (validare încrucișată, 5 pliuri)", unet),
+         ("3D U-Net + filtru: doar în plămâni, fără componente sub 0,2 ml", lung)],
         "Localizarea tumorii cu 3D U-Net, evaluată pe CT-ul întreg al pacienților neutilizați la antrenare. "
         "Detecție reușită: centrul găsit este la mai puțin de max(10 mm, jumătate din extinderea tumorii) de cel real."))
 

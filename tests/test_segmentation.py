@@ -13,7 +13,7 @@ from pulmognosis.data.lidc import NODULE_NUMBER, consensus_mask, nodule_groups
 from pulmognosis.data.seg import find_seg_files, rasterise_seg
 from pulmognosis.data.synthetic import TEST, TUMOUR_CENTER_MM, write_demo_case
 from pulmognosis.segmentation.trainer import (SegConfig, evaluate_unet, load_unet, save_unet, summarise_segmentation, train_unet)
-from pulmognosis.segmentation.unet import (Volume, augment_patch, build_unet, centre_error_mm, dice, locate_tumour,
+from pulmognosis.segmentation.unet import (Volume, augment_patch, build_unet, centre_error_mm, dice, locate_tumour, lung_region,
                                            predict_probability, resample_volume, sample_patch, to_network_input)
 
 CPU = torch.device("cpu")
@@ -258,3 +258,41 @@ def test_unet_can_become_confident_on_a_small_tumour():
     with torch.no_grad():
         p = torch.sigmoid(model.eval()(x))
     assert p[y > 0].min() > 0.5 and p[y == 0].max() < 0.5
+
+
+def _chest(spacing=3.0):
+    """Air outside a soft-tissue body, two lungs (-850 HU), a tumour in the right lung, a bowel gas pocket."""
+    shape = (40, 96, 96)
+    zz, yy, xx = np.indices(shape)
+    ct = np.full(shape, -1000.0)
+    ct[((yy - 48) / 40) ** 2 + ((xx - 48) / 44) ** 2 <= 1] = 30.0  # body, the full height of the scan
+    for cx in (28, 68):
+        ct[((zz - 20) / 14) ** 2 + ((yy - 46) / 22) ** 2 + ((xx - cx) / 13) ** 2 <= 1] = -850.0
+    tumour = (zz - 20) ** 2 + (yy - 46) ** 2 + (xx - 24) ** 2 <= 4**2
+    ct[tumour] = 40.0
+    ct[(zz - 20) ** 2 + (yy - 80) ** 2 + (xx - 48) ** 2 <= 3**2] = -900.0  # gas below the lungs: too small to be a lung
+    return ct, tumour, spacing
+
+
+def test_lung_region_holds_the_lungs_and_their_tumour_but_not_the_air_outside_or_gas():
+    ct, tumour, spacing = _chest()
+    region = lung_region(ct, spacing)
+    assert region is not None
+    assert region[tumour].all()  # holes filled: the tumour inside the lung is part of the region
+    assert not region[0:40, 0:4, :].any()  # air outside the body
+    assert not region[20, 80, 48]  # the gas pocket is more than the margin away from both lungs
+    assert lung_region(np.full((20, 30, 30), -800.0), spacing) is None  # air everywhere: no lung, no filtering
+
+
+def test_lung_filter_skips_a_stronger_false_alarm_outside_the_lungs_and_specks():
+    ct, tumour, spacing = _chest()
+    origin = np.zeros(3)
+    probability = np.zeros(ct.shape, np.float32)
+    probability[tumour] = 0.8
+    probability[16:26, 84:92, 40:56] = 0.95  # larger, more confident blob in the abdominal wall, outside the lungs
+    probability[20, 46, 70] = 0.99  # a one-voxel speck inside the left lung
+    plain = locate_tumour(probability, origin, spacing)
+    filtered = locate_tumour(probability, origin, spacing, region=lung_region(ct, spacing), min_ml=0.2)
+    true_centre = np.array([24, 46, 20], float) * spacing  # (x, y, z) mm
+    assert np.linalg.norm(plain.center_mm - true_centre) > 50  # without the filter the false alarm wins
+    assert np.linalg.norm(filtered.center_mm - true_centre) < spacing and filtered.n_components == 1

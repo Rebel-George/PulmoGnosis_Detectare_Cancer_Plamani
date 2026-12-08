@@ -146,14 +146,58 @@ class Detection:
     volume_ml: float
 
 
-def locate_tumour(probability: np.ndarray, origin: np.ndarray, spacing: float, threshold: float = 0.5) -> Detection:
+LUNG_AIR_HU = -400.0  # lung parenchyma is far below this; soft tissue and tumour are above
+LUNG_MIN_ML = 100.0  # an air pocket smaller than this is bowel gas or noise, not a lung
+LUNG_MARGIN_MM = 10.0  # grows the lung region so tumours touching the pleura or mediastinum stay inside
+MIN_COMPONENT_ML = 0.2  # detections smaller than this (about 6 mm across) are dropped as specks
+
+
+def lung_region(ct_hu: np.ndarray, spacing: float, margin_mm: float = LUNG_MARGIN_MM) -> np.ndarray | None:
+    """Where a lung tumour can be: the lungs, holes filled, plus a margin. None if no lung is found.
+
+    Air below `LUNG_AIR_HU` that touches the left/right/front/back edge of the scan is outside the body and
+    is dropped (the top and bottom are not used: lungs often reach them in a cropped scan). Of the rest, the
+    two largest pockets of at least `LUNG_MIN_ML` are the lungs. Holes are filled slice by slice, so vessels
+    and tumours inside the lung are included, and the region is grown by `margin_mm`.
+    """
+    air = ct_hu < LUNG_AIR_HU
+    labels, n = ndimage.label(air)
+    if n == 0:
+        return None
+    edges = np.unique(np.concatenate([labels[:, 0, :].ravel(), labels[:, -1, :].ravel(),
+                                      labels[:, :, 0].ravel(), labels[:, :, -1].ravel()]))
+    sizes = ndimage.sum(air, labels, index=range(1, n + 1)) * spacing**3 / 1000.0
+    candidates = [i + 1 for i in np.argsort(sizes)[::-1] if sizes[i] >= LUNG_MIN_ML and (i + 1) not in edges][:2]
+    if not candidates:
+        return None
+    lungs = np.isin(labels, candidates)
+    lungs = np.stack([ndimage.binary_fill_holes(s) for s in lungs])
+    radius = max(1, int(round(margin_mm / spacing)))
+    ball = ndimage.generate_binary_structure(3, 1)
+    return ndimage.binary_dilation(lungs, ball, iterations=radius)
+
+
+def locate_tumour(probability: np.ndarray, origin: np.ndarray, spacing: float, threshold: float = 0.5,
+                  region: np.ndarray | None = None, min_ml: float = 0.0) -> Detection:
     """The most probable connected component above `threshold` (largest summed probability): its centre in mm.
 
-    If nothing reaches the threshold the single most probable voxel is returned instead, flagged by a
-    peak probability below the threshold, so a caller can tell a confident detection from a guess.
+    With `region` (see `lung_region`) only components that overlap it are considered, and components smaller
+    than `min_ml` are dropped: both remove false alarms outside the lungs and specks. If nothing remains,
+    the single most probable voxel (inside `region` when given) is returned instead, flagged by a peak
+    probability below the threshold, so a caller can tell a confident detection from a guess.
     """
+    if region is not None:
+        probability = np.where(region, probability, 0.0)
     peak = float(probability.max())
     labels, n = ndimage.label(probability >= threshold)
+    if n and (region is not None or min_ml > 0):
+        index = range(1, n + 1)
+        keep = np.ones(n, bool)
+        if min_ml > 0:
+            keep &= ndimage.sum(np.ones_like(labels), labels, index=index) * spacing**3 / 1000.0 >= min_ml
+        if not keep.all():
+            labels = np.where(np.isin(labels, np.flatnonzero(keep) + 1), labels, 0)
+            labels, n = ndimage.label(labels > 0)
     if n == 0:
         z, y, x = np.unravel_index(int(np.argmax(probability)), probability.shape)
         return Detection(origin + np.array([x, y, z], float) * spacing, 0, peak, 0.0)
