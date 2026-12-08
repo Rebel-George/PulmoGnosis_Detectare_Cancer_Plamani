@@ -7,6 +7,8 @@ Design choices, each aimed at a failure seen before on ~140 patients (see PREDAR
 - Head first, then everything (`warmup_epochs`): a randomly initialised head on top of frozen pretrained
   features, then a lower learning rate for the encoder, so the pretrained filters are not destroyed.
 - BatchNorm on the pretrained statistics (`bn="eval"`): batches of 4-8 are too small to estimate them.
+  `bn="recal"` first re-estimates those statistics on the training cubes (MedicalNet's stored ones do not
+  match our [0, 1] input scale), then keeps them fixed the same way.
 - Held-out AUC is logged during training for monitoring only; it is never used to pick an epoch.
 """
 
@@ -25,7 +27,7 @@ from pulmognosis.checkpoint_io import load_checkpoint_file, plain
 from pulmognosis.classification.augment import augment_batch, shift_cubes
 from pulmognosis.classification.data import ClinicalScaler, task_arrays
 from pulmognosis.classification.multitask import (TASKS, PulmoNet, batchnorm_to_eval, drop_pet, masked_multitask_loss,
-                                                  positive_weights, set_encoder_trainable)
+                                                  positive_weights, recalibrate_batchnorm, set_encoder_trainable)
 from pulmognosis.evaluation.calibration import PlattCalibrator
 from pulmognosis.evaluation.metrics import binary_metrics, bootstrap_ci
 
@@ -49,7 +51,7 @@ class TrainConfig:
     weight_decay: float = 1e-4
     batch_size: int = 4
     accum: int = 1  # gradient accumulation steps
-    bn: str = "eval"  # "eval": BatchNorm on stored statistics, "train": batch statistics
+    bn: str = "eval"  # "eval": stored statistics, "recal": re-estimated on the training cubes, then fixed, "train": batch statistics
     loss: str = "bce"  # or "focal"
     focal_gamma: float = 2.0
     class_weights: bool = True
@@ -63,8 +65,8 @@ class TrainConfig:
     def validate(self) -> None:
         if self.augment not in AUGMENT_LEVELS:
             raise ValueError(f"augment must be one of {list(AUGMENT_LEVELS)}")
-        if self.bn not in ("eval", "train") or self.amp not in ("auto", "bf16", "fp16", "off"):
-            raise ValueError("bn must be eval|train and amp auto|bf16|fp16|off")
+        if self.bn not in ("eval", "recal", "train") or self.amp not in ("auto", "bf16", "fp16", "off"):
+            raise ValueError("bn must be eval|recal|train and amp auto|bf16|fp16|off")
         if not set(self.tasks) <= set(TASKS):
             raise ValueError(f"tasks must be a subset of {TASKS}")
         if self.warmup_epochs >= self.epochs:
@@ -143,7 +145,10 @@ def train_model(cfg: TrainConfig, rows: pd.DataFrame, X: torch.Tensor, device: t
     pos_weight = positive_weights(labels, masks, device) if cfg.class_weights else None
 
     model = PulmoNet(X.shape[1], cfg.pretrained, cfg.clinical, cfg.tasks, dropout=cfg.dropout).to(device)
-    bn_eval = cfg.bn == "eval" and cfg.pretrained != "none"  # stored statistics only exist when pretrained
+    bn_eval = cfg.bn in ("eval", "recal") and cfg.pretrained != "none"  # stored statistics only exist when pretrained
+    if cfg.bn == "recal" and cfg.pretrained != "none":
+        n_bn = recalibrate_batchnorm(model.encoder, X, device, cfg.batch_size)
+        log(f"  BatchNorm statistics re-estimated on {len(X)} training cubes ({n_bn} layers)")
     encoder_params = list(model.encoder.parameters())
     other_params = [p for n, p in model.named_parameters() if not n.startswith("encoder.")]
     optimiser = torch.optim.AdamW([{"params": encoder_params, "lr": cfg.lr_encoder},

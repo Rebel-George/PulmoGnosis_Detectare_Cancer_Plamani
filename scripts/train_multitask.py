@@ -69,7 +69,7 @@ def parse_args(argv=None):
     model.add_argument("--weight-decay", type=float, default=d.weight_decay)
     model.add_argument("--batch-size", type=int, default=d.batch_size)
     model.add_argument("--accum", type=int, default=d.accum)
-    model.add_argument("--bn", choices=["eval", "train"], default=d.bn)
+    model.add_argument("--bn", choices=["eval", "recal", "train"], default=d.bn)
     model.add_argument("--loss", choices=["bce", "focal"], default=d.loss)
     model.add_argument("--no-class-weights", action="store_true")
     model.add_argument("--augment", choices=list(AUGMENT_LEVELS), default=d.augment)

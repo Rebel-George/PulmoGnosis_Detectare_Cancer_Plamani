@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from pulmognosis.classification.augment import augment_batch
-from pulmognosis.classification.multitask import (PulmoNet, drop_pet, masked_multitask_loss, positive_weights,
+from pulmognosis.classification.multitask import (PulmoNet, drop_pet, masked_multitask_loss, positive_weights, recalibrate_batchnorm,
                                                   widen_first_conv)
 from pulmognosis.classification.trainer import (TrainConfig, cross_validate, external_validation, fit_calibrators,
                                                 load_checkpoint, lr_factor, predict_logits, save_checkpoint, summarise,
@@ -289,3 +289,32 @@ def test_clinical_scaler_is_fitted_on_the_training_rows_only():
     out = scaler.transform(test)
     assert out.shape == (2, 3) and out[0].tolist() == [0.0, 1.0, 1.0]
     assert out[1].tolist() == [0.0, 0.5, 0.5]  # missing values are neutral, not "male non-smoker"
+
+
+def test_batchnorm_recalibration_matches_the_statistics_to_the_training_cubes():
+    """Stored statistics on the wrong scale (as MedicalNet's are for [0, 1] cubes) leave the first layer
+    nearly flat; after recalibration each channel is standardised on the cubes it was estimated on."""
+    from pulmognosis.classification.model3d import _medicalnet_resnet18
+
+    torch.manual_seed(0)
+    encoder = _medicalnet_resnet18(False).eval()
+    encoder.bn1.running_mean.fill_(200.0)
+    encoder.bn1.running_var.fill_(4e5)
+    momentum = encoder.bn1.momentum
+    X = torch.rand(6, 1, 32, 32, 32)
+    out = {}
+    encoder.bn1.register_forward_hook(lambda _, __, o: out.__setitem__("bn1", o.detach().clone()))  # ReLU follows in place
+
+    def channel_std():
+        with torch.no_grad():
+            encoder(X)
+        return out["bn1"].std(dim=(0, 2, 3, 4))
+
+    assert channel_std().mean() < 0.05
+    assert recalibrate_batchnorm(encoder, X, torch.device("cpu"), batch_size=4) > 1
+    assert not encoder.training and encoder.bn1.momentum == momentum
+    assert torch.allclose(channel_std(), torch.ones(64), atol=0.05)
+
+
+def test_bn_recal_is_accepted_and_trains():
+    TrainConfig(bn="recal").validate()
