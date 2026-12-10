@@ -54,6 +54,7 @@ def main(argv=None) -> None:
         [("3D U-Net (validare încrucișată, 5 pliuri)", unet),
          ("3D U-Net + filtru: doar în plămâni, fără componente sub 0,2 ml", lung)],
         "Localizarea tumorii cu 3D U-Net, evaluată pe CT-ul întreg al pacienților neutilizați la antrenare. "
+        "Dice: media pe pacienți; detecție: proporția pacienților la care tumora este găsită; eroarea centrului: mediana. "
         "Detecție reușită: centrul găsit este la mai puțin de max(10 mm, jumătate din extinderea tumorii) de cel real."))
 
     write("robustete", robustness_table(

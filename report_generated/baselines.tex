@@ -1,0 +1,16 @@
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}p{5.4cm}cccc@{}}
+\toprule
+\textbf{Variantă} & \textbf{Pacienți / pozitivi} & \textbf{AUC (IÎ 95\%)} & \textbf{$\Delta$AUC} & \textbf{$p$ (DeLong)} \\ \midrule
+CT, MedicalNet (referință) & 449 / 89 & 0,55 (0,48--0,61) & -- & -- \\
+Doar date clinice (vârstă, sex, fumat) & 448 / 89 & 0,64 (0,58--0,70) & 0,09 & 0,047 \\
+Doar dimensiunea tumorii & 449 / 89 & 0,68 (0,62--0,75) & 0,14 & 0,000 \\
+Dimensiunea tumorii + date clinice & 448 / 89 & 0,74 (0,68--0,79) & 0,19 & 0,000 \\
+Doar parametrii de achiziție (grosime felie, rezoluție, sursă) & 449 / 89 & 0,54 (0,47--0,60) & -0,01 & 0,794 \\
+\bottomrule
+\end{tabular}
+\caption{Rețeaua 3D comparată cu modele simple, pe aceiași pacienți și aceleași împărțiri. Rândul „parametri de achiziție” este o verificare de scurtătură: dacă ar fi mult peste 0,5, un model de imagine ar putea învăța scanerul, nu tumora.}
+\label{tab:baseline}
+\end{table}

@@ -1,0 +1,21 @@
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}p{5.4cm}cccc@{}}
+\toprule
+\textbf{Variantă} & \textbf{Pacienți / pozitivi} & \textbf{AUC (IÎ 95\%)} & \textbf{$\Delta$AUC} & \textbf{$p$ (DeLong)} \\ \midrule
+CT, MedicalNet (referință) & 449 / 89 & 0,55 (0,48--0,61) & -- & -- \\
+CT, inițializare aleatoare & 449 / 89 & 0,70 (0,64--0,76) & 0,15 & 0,000 \\
+CT, MedicalNet cu statistici BatchNorm reestimate & 449 / 89 & 0,55 (0,49--0,62) & 0,00 & 0,922 \\
+CT, fără augmentare & 449 / 89 & 0,62 (0,55--0,69) & 0,07 & 0,129 \\
+CT, doar răsturnare stânga-dreapta & 449 / 89 & 0,52 (0,45--0,59) & -0,03 & 0,160 \\
+CT, pierdere focală & 449 / 89 & 0,52 (0,45--0,59) & -0,03 & 0,530 \\
+CT + date clinice & 449 / 89 & 0,65 (0,59--0,71) & 0,10 & 0,026 \\
+CT, multi-sarcină (histologie + EGFR + KRAS) & 449 / 89 & 0,50 (0,43--0,56) & -0,05 & 0,134 \\
+CT + PET (toți pacienții, PET lipsă = zero) & 449 / 89 & 0,51 (0,45--0,58) & -0,04 & 0,244 \\
+CT + PET + date clinice, multi-sarcină & 449 / 89 & 0,65 (0,59--0,70) & 0,10 & 0,030 \\
+\bottomrule
+\end{tabular}
+\caption{Ablație pentru clasificarea histologică (adenocarcinom vs. carcinom scuamos), validare încrucișată la nivel de pacient. Fiecare rând, cu excepția ultimului (modelul complet), schimbă un singur element față de referință; $\Delta$AUC și $p$ (DeLong) sunt calculate pe pacienții evaluați de ambele rulări.}
+\label{tab:ablatie-histologie}
+\end{table}

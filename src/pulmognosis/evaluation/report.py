@@ -163,8 +163,8 @@ def robustness_table(runs: str | Path, name: str, task: str, caption: str, label
 
 def segmentation_table(rows: list[tuple[str, dict | None]], caption: str, label: str = "tab:segmentare") -> str:
     """Rows = (name, summary from `summarise_segmentation` or None)."""
-    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}p{4.6cm}cccc@{}}", r"\toprule",
-             r"\textbf{Model} & \textbf{Pacienți} & \textbf{Dice (medie)} & \textbf{Sensibilitate detecție} & \textbf{Eroare centru (mediană, mm)} \\ \midrule"]
+    lines = [r"\begin{table}[h]", r"\centering", r"\small", r"\begin{tabular}{@{}p{5.6cm}cccc@{}}", r"\toprule",
+             r"\textbf{Model} & \textbf{Pacienți} & \textbf{Dice} & \textbf{Detecție} & \textbf{Eroare centru (mm)} \\ \midrule"]
     for name, s in rows:
         if not s:
             lines.append(f"{name} & {DASH} & {DASH} & {DASH} & {DASH} \\\\")

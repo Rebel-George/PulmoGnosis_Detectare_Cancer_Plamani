@@ -454,7 +454,15 @@ Toate variantele de mai jos rezolvă aceeași sarcină (adenocarcinom vs.\ scuam
 \paragraph{Interpretarea ablației.} Singurele schimbări care contează sunt modul de antrenare (+0,16 AUC pentru trăsăturile fixe) și contextul din jurul tumorii ($-0{,}12$ când cubul este redus la 48~mm). Pre-antrenarea MedicalNet nu ajută: trăsăturile unei rețele cu greutăți aleatoare dau un rezultat la fel de bun (0,65 față de 0,64), iar normalizarea intrării nu schimbă rezultatul (0,63). Diferențele dintre variantele 1--3 sunt mult mai mici decât intervalele de încredere și nu au fost încă testate statistic. Interpretarea plauzibilă este că semnalul provine din proprietăți grosiere ale regiunii (dimensiune, densitate, poziție în plămân), pe care le surprind și trăsăturile unei rețele neantrenate, nu dintr-o reprezentare învățată specifică tumorii; această ipoteză nu a fost încă verificată. Îmbunătățirile următoare (canalul PET după registrare, datele clinice, antrenarea multi-task, localizarea cu U-Net) sunt implementate; rezultatele lor apar în subsecțiunea următoare, completate din rulări.
 
 \subsubsection{Etapa de laborator 5: rezultate ale experimentelor complete}
-Tabelele de mai jos sunt generate automat din rulările de pe server (\texttt{scripts/make\_report\_tables.py}): fiecare celulă este citită din fișierele unei rulări, iar o rulare care nu a fost făcută încă apare ca ``--''. Dacă un tabel lipsește cu totul, apare un TODO în locul lui.
+În această etapă au fost rulate toate experimentele planificate pe setul complet: 449 de pacienți pentru histologie (139 NSCLC-Radiogenomics și 310 Lung-PET-CT-Dx, 89 de carcinoame scuamoase), cu aceleași 5 fold-uri la nivel de pacient pentru toate variantele. Doi pacienți (R01-080 și R01-007) rămân scoși din toate rulările, pentru demonstrația din aplicație. Tabelele de mai jos sunt generate automat din rulările de pe server (\texttt{scripts/make\_report\_tables.py}): fiecare celulă este citită din fișierele unei rulări.
+
+\paragraph{Condițiile de rulare.} GPU-ul serverului este partajat cu alți utilizatori, iar o variantă cu 3 inițializări dura aproximativ 4,5 ore. Primele patru variante (referința MedicalNet, inițializarea aleatoare, fără augmentare, doar răsturnare) au 3 inițializări (seed 42, 43, 44); toate celelalte au o singură inițializare (seed 42), deci AUC-urile lor sunt mai zgomotoase. Șase variante (modelul complet, cele două validări externe, cele două variante cu PET și pierderea focală) au fost antrenate cu batch de 2 cuburi și acumularea gradientului pe 2 pași în loc de batch de 4, ca să încapă în memoria rămasă liberă; batch-ul efectiv este același, iar BatchNorm folosește statistici fixe, deci diferența față de celelalte rulări este mică, dar nu nulă.
+
+\paragraph{Îmbunătățirea 3: o eroare în ieșirea U-Net-ului.} Prima antrenare a U-Net-ului a dat Dice 0 la toți cei 141 de pacienți. Diagnosticul: rețeaua marca tumora (pe pacienții verificați, probabilitate medie aproximativ 0,44 în tumoră și 0,004 în rest), dar nicio probabilitate nu depășea 0,5, deci pragul de decizie nu selecta nimic. Cauza este în arhitectura UNet din MONAI cu unități reziduale: ultimul strat aplică normalizare (\textit{instance norm}) și activare pe propria ieșire, iar cu un singur canal de ieșire normalizează chiar harta de scoruri, care rămâne sub zero (logitul maxim $-0{,}17$). Corecția: rețeaua produce 16 canale, urmate de o convoluție simplă $1 \times 1 \times 1$ către un singur scor; un test unitar verifică acum că rețeaua poate depăși 0,5 pe o tumoră mică.
+
+\paragraph{Îmbunătățirea 4: filtrul de plămân pentru U-Net.} După corecție, U-Net-ul segmenta tumora (Dice 0,31), dar marca în medie aproximativ 44 de regiuni false pe scanare, iar componenta aleasă era des greșită (tumoră găsită la 40\% dintre pacienți, eroare mediană a centrului 111~mm). Filtrul adăugat păstrează doar detecțiile din plămâni: aerul sub $-400$~HU care nu atinge marginile laterale sau antero-posterioare ale scanării (aerul din afara corpului), cele mai mari două regiuni de cel puțin 100~ml, cu golurile umplute felie cu felie (ca vasele și tumora să fie incluse) și extinse cu 10~mm (pentru tumorile lipite de peretele toracic); componentele sub 0,2~ml sunt eliminate. Ambele metode sunt evaluate pe aceleași predicții, în aceeași validare încrucișată (Tabelul~\ref{tab:segmentare}): tumora este găsită la 71\% dintre pacienți în loc de 40\%, eroarea mediană a centrului scade de la 111~mm la 3,8~mm, iar Dice crește de la 0,31 la 0,46. Plămânii au fost găsiți în 98\% din scanări. Rămân erori mari la o parte din pacienți (percentila 90 a erorii: 199~mm), mai ales la tumorile mici.
+
+\paragraph{Îmbunătățirea 5: statisticile BatchNorm ale MedicalNet.} Varianta pre-antrenată (0,55) era clar sub varianta cu greutăți aleatoare (0,70), invers față de așteptări. Verificarea a arătat că statisticile BatchNorm salvate în MedicalNet provin dintr-o scară a intrării mult mai mare decât cuburile noastre (valori în $[0, 1]$): pe cubul unui pacient real, dispersia canalelor după primul strat este aproximativ 0,10 în loc de aproximativ 1, deci semnalul intră în rețea de circa 10 ori atenuat. Corecția (AdaBN) reestimează aceste statistici pe cuburile de antrenare ale fiecărui fold înainte de ajustarea fină; pe același cub, dispersia devine 0,90. Rezultatul nu se schimbă însă: 0,55 (IÎ 0,49--0,62), $p = 0{,}92$ față de referință. Nepotrivirea scării era reală, dar nu explică diferența față de inițializarea aleatoare.
 
 \tabelgenerat{segmentare}{Tabelul de segmentare (U-Net)}
 
@@ -476,10 +484,20 @@ Tabelele de mai jos sunt generate automat din rulările de pe server (\texttt{sc
 \begin{figure}[h]
 \centering
 \includegraphics[width=0.55\textwidth]{report_generated/roc_histologie.png}
-\caption{Curbele ROC ale clasificării histologice (adenocarcinom vs.\ scuamos), predicțiile din afara fold-ului, media celor 3 inițializări.}
-\end{figure}}{\todo{Curbele ROC (rulați \texttt{scripts/make\_report\_tables.py} după experimente).}}
+\caption{Curbele ROC ale clasificării histologice (adenocarcinom vs.\ scuamos), predicțiile din afara fold-ului.}
+\end{figure}}{}
 
-\paragraph{Pentru tabelul de rezultate: ce se completează și ce nu.} Tabelul de mai jos reia rezultatele deja obținute (modelele A și C) și lasă ``--'' pentru modelele noi, ale căror valori se copiază din tabelele generate de mai sus, nu din alte surse.
+\paragraph{Interpretarea rezultatelor.}
+\begin{itemize}
+    \item \textbf{Modelele simple sunt cele mai bune.} Dimensiunea tumorii împreună cu datele clinice ating AUC 0,74 (0,68--0,79), iar dimensiunea singură 0,68; niciuna dintre rețelele 3D nu le depășește. Cea mai bună rețea este cea fără pre-antrenare (0,70), urmată de variantele care primesc și datele clinice (0,65). Rețelele nu par să învețe din imagine mai mult decât mărimea tumorii.
+    \item \textbf{Pre-antrenarea MedicalNet nu ajută} pe aceste date, nici după corecția statisticilor BatchNorm. Antrenarea multi-sarcină (0,50), pierderea focală (0,52) și augmentarea redusă (0,52) nu îmbunătățesc referința.
+    \item \textbf{PET-ul nu aduce informație}: pe aceiași 198 de pacienți cu PET, CT singur dă 0,48, iar CT + PET 0,47 ($p = 0{,}90$); ambele sunt la nivelul întâmplării. Pe toți pacienții, cu PET lipsă înlocuit cu zero, rezultatul este tot 0,51.
+    \item \textbf{Mutațiile}: modelul complet ajunge la 0,60 (0,46--0,74) pentru EGFR și 0,54 pentru KRAS, cu intervale care includ 0,5 (115, respectiv 113 pacienți, doar 22 și 27 de mutanți). Modelul clinic A rămâne cel mai bun pentru EGFR (0,72), pe un set ceva mai mare de pacienți (172).
+    \item \textbf{Generalizarea între spitale}: antrenat pe un spital și testat pe celălalt, clasificatorul ajunge la 0,56 și 0,50, deci nu se transferă. Parametrii de achiziție singuri dau doar 0,54, deci scanerul nu prezice direct histologia; cu toate acestea, ce învață rețeaua pe datele amestecate din cele două spitale nu se păstrează când spitalul se schimbă.
+    \item \textbf{Localizarea automată ajunge}: deplasarea cubului cu până la 15~mm schimbă AUC-ul cu cel mult 0,02, iar eroarea mediană a U-Net-ului cu filtrul de plămân este 3,8~mm. Pentru pacienții la care tumora este găsită, clasificarea fără masca radiologului ar trebui să dea practic aceleași rezultate; acest lucru nu a fost încă măsurat direct, cap-coadă.
+\end{itemize}
+
+\paragraph{Rezumatul rezultatelor.} Tabelul de mai jos reunește modelele principale. Modelele A și C sunt evaluate doar pe NSCLC-Radiogenomics; rețelele 3D din etapa de laborator 5, pe ambele seturi (449 de pacienți pentru histologie, 115 pentru EGFR și 113 pentru KRAS).
 
 \begin{table}[h]
 \centering
@@ -490,12 +508,14 @@ Tabelele de mai jos sunt generate automat din rulările de pe server (\texttt{sc
 \textbf{Model} & \textbf{Histologie AUC (IÎ 95\%)} & \textbf{EGFR AUC (IÎ 95\%)} & \textbf{KRAS AUC (IÎ 95\%)} \\ \midrule
 Regresie logistică clinică (model A) & -- & 0,72 (0,62--0,81) & 0,55 (0,45--0,65) \\
 Doar imagine (CT), sondă liniară (model C) & 0,64 (0,53--0,74) & 0,50 (0,35--0,64) & 0,45 (0,33--0,58) \\
-Doar imagine (CT), rețea 3D ajustată (Etapa 5) & -- & -- & -- \\
-Imagine (CT + PET), rețea 3D (Etapa 5) & -- & -- & -- \\
-\textbf{Modelul complet: CT + PET + date clinice, multi-sarcină (Etapa 5)} & -- & -- & -- \\ \bottomrule
+Dimensiunea tumorii + date clinice, regresie logistică (etapa 5) & \textbf{0,74 (0,68--0,79)} & n/a & n/a \\
+Doar imagine (CT), rețea 3D fără pre-antrenare (etapa 5) & 0,70 (0,64--0,76) & n/a & n/a \\
+Doar imagine (CT), rețea 3D MedicalNet, multi-sarcină (etapa 5) & 0,50 (0,43--0,56) & 0,49 (0,36--0,63) & 0,47 (0,34--0,60) \\
+Imagine (CT + PET), rețea 3D MedicalNet (etapa 5) & 0,51 (0,45--0,58) & n/a & n/a \\
+Modelul complet: CT + PET + date clinice, multi-sarcină (etapa 5) & 0,65 (0,59--0,70) & 0,60 (0,46--0,74) & 0,54 (0,41--0,66) \\ \bottomrule
 \end{tabular}%
 }
-\caption{Rezultatele deja obținute (modelele A și C, validare încrucișată în 5 fold-uri, NSCLC-Radiogenomics) și rândurile Etapei 5, de completat din tabelele generate. Histologie: adenocarcinom vs.\ scuamos.}
+\caption{Rezumatul rezultatelor, validare încrucișată în 5 fold-uri la nivel de pacient. Histologie: adenocarcinom vs.\ scuamos. n/a: varianta nu a fost antrenată pentru acea țintă.}
 \end{table}
 
 \subsection{Analiza statistică și studii de ablație}
@@ -503,7 +523,7 @@ Ablația realizată până acum (Tabelul~\ref{tab:ablatie}) arată două efecte 
 
 \paragraph{Metodologia statistică (implementată în \texttt{src/pulmognosis/evaluation}).}
 \begin{itemize}
-    \item \textbf{Intervale de încredere:} AUC-ul principal are interval bootstrap 95\% (2000 de reeșantionări de pacienți) peste predicțiile din afara fold-ului, mediate pe cele 3 inițializări; AUC-ul fiecărei inițializări este raportat separat.
+    \item \textbf{Intervale de încredere:} AUC-ul principal are interval bootstrap 95\% (2000 de reeșantionări de pacienți) peste predicțiile din afara fold-ului, mediate pe inițializări (3 pentru primele patru variante ale ablației, 1 pentru celelalte); când există mai multe inițializări, AUC-ul fiecăreia este raportat separat.
     \item \textbf{Comparații între variante:} testul DeLong \cite{delong1988} pentru AUC-uri corelate, pe pacienții evaluați de ambele rulări. Testul este implementat cu algoritmul rapid (Sun și Xu) și verificat față de calculul direct și printr-o simulare sub ipoteza nulă. Fiecare variantă este comparată cu referința ei, nu cu toate celelalte; valorile $p$ nu sunt corectate pentru comparații multiple și se interpretează ca explorative.
     \item \textbf{Modele simple de comparație:} regresie logistică (C = 1, ponderi de clasă echilibrate, fixate dinainte) pe date clinice, pe dimensiunea tumorii și pe \emph{parametrii de achiziție} (grosimea feliei, rezoluția în plan, numărul de felii, sursa datelor). Ultimul este o verificare de scurtătură: un AUC mult peste 0,5 ar arăta că scanerul sau protocolul prezic histologia, deci și o rețea de imagine ar putea învăța acest lucru în locul tumorii.
     \item \textbf{Validare externă:} antrenare pe un spital și test pe celălalt (Lung-PET-CT-Dx $\leftrightarrow$ NSCLC-Radiogenomics), pentru histologie.
@@ -513,7 +533,7 @@ Ablația realizată până acum (Tabelul~\ref{tab:ablatie}) arată două efecte 
 \end{itemize}
 
 \section{Concluzii și posibile îmbunătățiri}
-\textbf{Concluzii provizorii (după etapa de laborator 4).} Cel mai bun predictor al mutației EGFR pe datele publice ale setului NSCLC-Radiogenomics rămâne modelul clinic (AUC 0,72), în timp ce trăsăturile de imagine CT nu aduc informație despre EGFR sau KRAS. Pentru tipul histologic, imaginea CT conține un semnal slab, dar real (AUC 0,64), care depinde de contextul din jurul tumorii și nu de pre-antrenarea rețelei. Cu aproximativ 140 de pacienți, ajustarea fină a unei rețele 3D este instabilă, iar trăsăturile fixe cu un model liniar sunt mai robuste. Pașii următori sunt registrarea PET, extinderea cu Lung-PET-CT-Dx și fuziunea cu datele clinice.
+\textbf{Concluzii provizorii (după etapa de laborator 5).} Cel mai bun predictor al mutației EGFR rămâne modelul clinic (AUC 0,72); imaginea CT, cu sau fără PET, nu aduce informație sigură despre EGFR sau KRAS. Pentru tipul histologic, pe 449 de pacienți din două spitale, cel mai bun rezultat îl dă un model simplu pe dimensiunea tumorii și datele clinice (0,74), iar cea mai bună rețea 3D ajunge la 0,70; pre-antrenarea MedicalNet, PET-ul și antrenarea multi-sarcină nu ajută, iar rețelele nu se transferă de la un spital la altul. Partea de localizare a progresat cel mai mult: după corectarea unei erori de arhitectură și adăugarea filtrului de plămân, U-Net-ul găsește tumora la 71\% dintre pacienți, cu eroare mediană de 3,8~mm, suficient de precis pentru clasificator. Pașii următori sunt integrarea U-Net-ului și a modelului complet în aplicație, evaluarea cap-coadă fără masca radiologului și un baseline radiomic.
 
 Proiectul propune un sistem de biopsie virtuală în două etape, care separă localizarea tumorii de predicția biologiei ei și folosește histologia ca sarcină auxiliară pentru a compensa numărul mic de pacienți cu mutații cunoscute.
 

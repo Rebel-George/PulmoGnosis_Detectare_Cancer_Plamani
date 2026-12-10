@@ -1,0 +1,13 @@
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}p{5.6cm}cccc@{}}
+\toprule
+\textbf{Model} & \textbf{Pacienți} & \textbf{Dice} & \textbf{Detecție} & \textbf{Eroare centru (mm)} \\ \midrule
+3D U-Net (validare încrucișată, 5 pliuri) & 141 & 0,31 & 0,40 & 111,2 \\
+3D U-Net + filtru: doar în plămâni, fără componente sub 0,2 ml & 141 & 0,46 & 0,71 & 3,8 \\
+\bottomrule
+\end{tabular}
+\caption{Localizarea tumorii cu 3D U-Net, evaluată pe CT-ul întreg al pacienților neutilizați la antrenare. Dice: media pe pacienți; detecție: proporția pacienților la care tumora este găsită; eroarea centrului: mediana. Detecție reușită: centrul găsit este la mai puțin de max(10 mm, jumătate din extinderea tumorii) de cel real.}
+\label{tab:segmentare}
+\end{table}
