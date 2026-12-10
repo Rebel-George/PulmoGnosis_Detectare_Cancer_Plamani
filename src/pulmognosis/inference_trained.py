@@ -60,13 +60,16 @@ class UNetLocaliser:
 
     def localise(self, case: Case, progress=None) -> tuple[Localisation, dict]:
         """(Localisation, details): `details` has the peak probability and whether the detection is confident."""
-        from pulmognosis.segmentation.unet import locate_tumour, predict_probability, resample_volume
+        from pulmognosis.segmentation.unet import (MIN_COMPONENT_ML, locate_tumour, lung_region, predict_probability,
+                                                   resample_volume)
 
         model = self._load()
         volume = resample_volume(case.ct, None, self.blob.get("spacing", 1.5))
         patch = tuple(self.blob["config"]["patch"])
         probability = predict_probability(model, volume.ct, self._device, progress=progress, patch=patch)
-        detection = locate_tumour(probability, volume.origin, volume.spacing)
+        # the lung filter: in cross-validation it raised detection from 40% to 71% (median centre error 111 -> 3.8 mm)
+        region = lung_region(volume.ct, volume.spacing)
+        detection = locate_tumour(probability, volume.origin, volume.spacing, region=region, min_ml=MIN_COMPONENT_ML)
         confident = detection.peak_probability >= 0.5
         center_mm = tuple(float(c) for c in detection.center_mm)
         method = ("3D U-Net (Etapa 1)" if confident
@@ -77,10 +80,11 @@ class UNetLocaliser:
     def source(self) -> str:
         self._load()  # the cross-validation summary lives in the checkpoint, which is otherwise read on first use
         cv = self.blob.get("cv") or {}
-        text = "3D U-Net (MONAI)"
+        text = "3D U-Net (MONAI) + filtru de plămân"
         if cv:
-            text += (f", validare încrucișată: Dice {cv['dice_mean']:.2f}, tumora găsită la {cv['detection_sensitivity']:.0%} "
-                     f"din {cv['patients']} pacienți")
+            scores = {**cv, **cv.get("lung_filter", {})}  # the app locates with the filter, so its scores apply
+            text += (f", validare încrucișată: tumora găsită la {scores['detection_sensitivity']:.0%} din {cv['patients']} pacienți, "
+                     f"Dice {scores['dice_mean']:.2f}")
         return text
 
 
