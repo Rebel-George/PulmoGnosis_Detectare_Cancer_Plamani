@@ -83,6 +83,29 @@ def batchnorm_to_eval(model: nn.Module) -> None:
             module.eval()
 
 
+@torch.no_grad()
+def recalibrate_batchnorm(encoder: nn.Module, X: torch.Tensor, device: torch.device, batch_size: int = 8) -> int:
+    """Replace the encoder's stored BatchNorm statistics with ones computed on the cubes `X` (AdaBN).
+
+    MedicalNet's stored statistics come from inputs on a different intensity scale than our [0, 1] cubes:
+    on real cubes most first-layer channels come out almost constant. Re-estimating them on the training
+    cubes (exact average over all of them, no augmentation, no gradients) lets the frozen statistics match
+    our data. Pass only training-fold cubes. Returns the number of BatchNorm layers recalibrated.
+    """
+    layers = [m for m in encoder.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+    saved = [(m.momentum, m.training) for m in layers]
+    for m in layers:
+        m.reset_running_stats()
+        m.momentum = None  # cumulative average over all batches instead of an exponential one
+        m.train()
+    for start in range(0, len(X), batch_size):
+        encoder(X[start:start + batch_size].to(device).float())
+    for m, (momentum, training) in zip(layers, saved):
+        m.momentum = momentum
+        m.train(training)
+    return len(layers)
+
+
 def drop_pet(x: torch.Tensor, probability: float, generator: torch.Generator) -> torch.Tensor:
     """Modality dropout: zero the PET channel (channel 1) of a random share of the batch, so the network
     also works from CT alone. No-op for CT-only input."""

@@ -12,8 +12,9 @@ import pandas as pd
 import torch
 
 from pulmognosis.checkpoint_io import load_checkpoint_file, plain
-from pulmognosis.segmentation.unet import (CHANNELS, PATCH, SPACING_MM, Volume, augment_patch, build_unet, centre_error_mm,
-                                           dice, locate_tumour, predict_probability, sample_patch)
+from pulmognosis.segmentation.unet import (CHANNELS, MIN_COMPONENT_ML, PATCH, SPACING_MM, Volume, augment_patch, build_unet,
+                                           centre_error_mm, dice, locate_tumour, lung_region, predict_probability,
+                                           sample_patch)
 
 
 @dataclass
@@ -81,20 +82,31 @@ def train_unet(volumes: list[Volume], cfg: SegConfig, device: torch.device, init
 
 def evaluate_unet(model: torch.nn.Module, volumes: dict[str, Volume], device: torch.device, patch=PATCH,
                   threshold: float = 0.5, log=print) -> pd.DataFrame:
-    """Per patient: Dice of the thresholded probability, centre error and hit of the located tumour."""
+    """Per patient: Dice of the thresholded probability, centre error and hit of the located tumour.
+
+    The `*_lung` columns score the same prediction after the false-alarm filter (detections restricted to
+    the lungs, specks dropped), so both ways of locating are compared on the same network and patients.
+    """
     rows = []
     for patient_id, volume in volumes.items():
         t0 = time.time()
         probability = predict_probability(model, volume.ct, device, patch=patch)
         detection = locate_tumour(probability, volume.origin, volume.spacing, threshold)
         error, hit = centre_error_mm(detection, volume.mask, volume.origin, volume.spacing)
+        region = lung_region(volume.ct, volume.spacing)
+        filtered = locate_tumour(probability, volume.origin, volume.spacing, threshold, region, MIN_COMPONENT_ML)
+        error_lung, hit_lung = centre_error_mm(filtered, volume.mask, volume.origin, volume.spacing)
+        inside = probability >= threshold if region is None else (probability >= threshold) & region
         rows.append({
             "patient_id": patient_id, "dice": dice(probability >= threshold, volume.mask), "centre_error_mm": error,
             "hit": bool(hit), "confident": detection.peak_probability >= threshold, "peak_probability": detection.peak_probability,
             "n_components": detection.n_components, "pred_volume_ml": detection.volume_ml,
-            "true_volume_ml": float(volume.mask.sum()) * volume.spacing**3 / 1000.0, "seconds": round(time.time() - t0, 1),
+            "true_volume_ml": float(volume.mask.sum()) * volume.spacing**3 / 1000.0,
+            "lung_found": region is not None, "dice_lung": dice(inside, volume.mask), "centre_error_mm_lung": error_lung,
+            "hit_lung": bool(hit_lung), "n_components_lung": filtered.n_components, "seconds": round(time.time() - t0, 1),
         })
-        log(f"  {patient_id}: dice {rows[-1]['dice']:.3f} centre error {error:.1f} mm {'hit' if hit else 'MISS'}")
+        log(f"  {patient_id}: dice {rows[-1]['dice']:.3f} centre error {error:.1f} mm {'hit' if hit else 'MISS'}"
+            f" | lung filter: {error_lung:.1f} mm {'hit' if hit_lung else 'MISS'}")
     return pd.DataFrame(rows)
 
 
@@ -107,6 +119,22 @@ def summarise_segmentation(results: pd.DataFrame) -> dict:
         "detection_sensitivity": float(results["hit"].mean()),
         "centre_error_mm_median": float(errors.median()), "centre_error_mm_p90": float(errors.quantile(0.9)),
         "confident_share": float(results["confident"].mean()),
+        **_lung_summary(results),
+    }
+
+
+def _lung_summary(results: pd.DataFrame) -> dict:
+    """The same summary for the false-alarm filter's columns, when present."""
+    if "hit_lung" not in results:
+        return {}
+    errors = results["centre_error_mm_lung"].replace(np.inf, np.nan)
+    return {
+        "lung_filter": {
+            "dice_mean": float(results["dice_lung"].mean()), "detection_sensitivity": float(results["hit_lung"].mean()),
+            "centre_error_mm_median": float(errors.median()), "centre_error_mm_p90": float(errors.quantile(0.9)),
+            "lung_found_share": float(results["lung_found"].mean()),
+            "components_median": float(results["n_components_lung"].median()),
+        }
     }
 
 

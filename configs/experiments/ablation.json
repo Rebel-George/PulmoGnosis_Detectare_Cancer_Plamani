@@ -21,6 +21,11 @@
       "change": "augmentare redusă",
       "args": ["--tasks", "histology", "--augment", "flip"]
     },
+    "ct_bn_recal": {
+      "short": "CT, MedicalNet cu statistici BatchNorm reestimate",
+      "change": "statisticile BatchNorm ale MedicalNet reestimate pe cuburile de antrenare (AdaBN)",
+      "args": ["--tasks", "histology", "--bn", "recal"]
+    },
     "ct_focal": {
       "short": "CT, pierdere focală",
       "change": "pierdere focală în loc de BCE",
@@ -97,7 +102,7 @@
       "reference": "ct_hist",
       "label": "tab:ablatie-histologie",
       "caption": "Ablație pentru clasificarea histologică (adenocarcinom vs. carcinom scuamos), validare încrucișată la nivel de pacient. Fiecare rând, cu excepția ultimului (modelul complet), schimbă un singur element față de referință; $\\Delta$AUC și $p$ (DeLong) sunt calculate pe pacienții evaluați de ambele rulări.",
-      "runs": ["ct_hist", "ct_random", "ct_aug_none", "ct_aug_flip", "ct_focal", "ct_clinical", "ct_multitask", "all_ctpet", "full"]
+      "runs": ["ct_hist", "ct_random", "ct_bn_recal", "ct_aug_none", "ct_aug_flip", "ct_focal", "ct_clinical", "ct_multitask", "all_ctpet", "full"]
     },
     "baselines": {
       "task": "histology",
