@@ -218,35 +218,47 @@ Calendarul detaliat, rolurile din echipă și reperele sunt în [PLAN.md](PLAN.m
 | **5. Integrare** | Etapa 1 (3D U-Net) în aplicație → pipeline complet; validare externă; Grad-CAM; analiză statistică; video | Aplicație finală pentru un pacient nou, fără adnotări |
 | **6. Demo** | Pitch + demo live, analiza SWOT, concluzii | Prezentare finală |
 
-### Stadiul curent (după etapele 3 și 4)
+### Stadiul curent (după etapele 5 și 6)
 
-Două modele antrenate pe date publice; AUC între 0,5 (întâmplare) și 1, cu interval de încredere 95%,
-validare încrucișată în 5 fold-uri la nivel de pacient. Detaliile sunt în raportul tehnic.
+Toate modelele sunt antrenate pe datele publice și evaluate prin validare încrucișată în 5 fold-uri la nivel de
+pacient; AUC cu interval de încredere 95% (0,5 = întâmplare, 1 = perfect). Detaliile și toate tabelele sunt în
+raportul tehnic.
 
-| Model | Date | Ce prezice | Rezultat | Rol |
-|---|---|---|---|---|
-| **A** — regresie logistică pe vârstă, gen, fumat | NSCLC-Radiogenomics, 172 / 171 pacienți | EGFR, KRAS | EGFR 0,72 (0,62–0,81); KRAS 0,55 (0,45–0,65) | ramura clinică; în aplicație |
-| **C** — 3D ResNet-18 MedicalNet fix + regresie logistică | NSCLC-Radiogenomics, 141 pacienți cu mască | adenocarcinom vs. scuamos | 0,64 (0,53–0,74); EGFR/KRAS din imagine ≈ 0,5 | ramura de imagine; în aplicație |
+| Componentă | Date | Rezultat | În aplicație |
+|---|---|---|---|
+| **U-Net 3D + filtru de plămân** (localizare) | 141 pacienți NSCLC-Radiogenomics; pre-antrenare pe 245 CT-uri LIDC-IDRI | tumora găsită la **71%** dintre pacienți, eroare mediană a centrului **3,8 mm**, Dice 0,46 | da (pasul 4) |
+| **Model C** — 3D ResNet-18 MedicalNet fix + regresie logistică | 139 pacienți NSCLC-Radiogenomics (28 scuamoși) | histologie AUC **0,64** (0,53–0,74) | da, histologia |
+| **Model A** — regresie logistică pe vârstă, gen, fumat | 172 / 171 pacienți | EGFR **0,72** (0,62–0,81); KRAS 0,55 (0,45–0,65) | da, EGFR și KRAS |
+| Cea mai bună rețea 3D (fără pre-antrenare) | 449 pacienți (NSCLC-Radiogenomics + Lung-PET-CT-Dx) | histologie 0,70 (0,64–0,76) | nu |
+| Model simplu: dimensiunea tumorii + date clinice | 449 pacienți | histologie **0,74** (0,68–0,79) | nu |
+| Modelul complet: CT + PET + date clinice, multi-sarcină | 449 / 115 / 113 pacienți | histologie 0,65; EGFR 0,60 (0,46–0,74); KRAS 0,54 | nu: ignoră imaginea |
 
-Ce am aflat până acum: datele clinice sunt cel mai bun predictor pentru EGFR; imaginea CT are un semnal
-histologic slab, care depinde de țesutul din jurul tumorii și nu de pre-antrenarea rețelei; ajustarea
-fină a rețelei 3D pe ~140 de pacienți nu învață, iar trăsăturile fixe cu un model liniar sunt mai stabile.
+**Ce am aflat:**
 
-### Lab 6: codul e gata, antrenarea încă nu
+- **Localizarea automată funcționează** pentru majoritatea pacienților: după corectarea unei erori din stratul de
+  ieșire al U-Net-ului și adăugarea filtrului de plămân, detecția a crescut de la 40% la 71%. Tumorile foarte mici
+  rămân punctul slab. Clasificatorul suportă o deplasare a cubului de până la 15 mm fără să piardă din AUC.
+- **Imaginea aduce puțin peste dimensiunea tumorii**: un model simplu pe dimensiune și date clinice (0,74) depășește
+  rețelele 3D. Datele clinice rămân cel mai bun predictor pentru EGFR.
+- **Nu au ajutat**: pre-antrenarea MedicalNet (nici după recalibrarea BatchNorm), canalul PET, antrenarea
+  multi-sarcină. **Modelele nu se transferă între spitale** (0,56 și 0,50 la validarea externă).
+- **Modelul complet ignoră imaginea**: scorurile lui se schimbă doar cu vârsta, sexul și fumatul, așa că aplicația
+  nu îl folosește.
 
-Pe ramura de lucru Lab 6 sunt implementate, **testate pe date sintetice și pe pacienți reali, dar nerulate la scară**:
+**Aplicația, cap-coadă:** pe pacientul de test R01-080, ținut deoparte la antrenare, aplicația găsește singură
+tumora (la 1,2 mm de centrul marcat de radiolog) și estimează 98% adenocarcinom, în acord cu biopsia. Pe al doilea
+pacient de test, R01-007, U-Net-ul ratează tumora, iar modelul C greșește tipul chiar și cu centrul corect.
 
-- **date**: indexul DICOM pe baza antetelor, registrarea rigidă PET → CT cu control de calitate, cuburile CT + PET pentru
-  NSCLC-Radiogenomics și Lung-PET-CT-Dx, descărcarea selectivă din IDC;
-- **modele**: 3D U-Net pentru localizarea tumorii (preantrenare pe LIDC-IDRI) și clasificatorul 3D multi-sarcină
-  (histologie, EGFR, KRAS; CT + PET + date clinice; pierdere mascată);
-- **evaluare**: validare încrucișată și externă, modele simple de comparație (inclusiv o verificare de scurtătură pe parametrii de achiziție),
-  calibrare, test DeLong, robustețea la deplasarea cubului, Grad-CAM, tabele LaTeX generate din rulări;
-- **aplicație**: folosește modelele exportate (`checkpoints/`) și **doar acolo unde au depășit întâmplarea** în validarea încrucișată
-  (la EGFR/KRAS: și modelul clinic); altfel rămâne modelul mai simplu și o spune.
+**Modelele antrenate nu sunt în git:** `checkpoints/unet.pt` se exportă pe server cu `scripts/export_for_app.py`
+și se copiază în `checkpoints/`. Fără el, aplicația rămâne la localizarea manuală (sau din masca radiologului).
 
-Procedura pe server: [`notebooks/lab6_jupyterhub.ipynb`](notebooks/lab6_jupyterhub.ipynb), descrisă în [PLAN.md](PLAN.md) §10.5. Până la rularea ei,
-**niciun rezultat nou nu există**: tabelele din raport cu „--" sunt completate din `runs/` abia după rulare.
+**Feedback de la proprietarul proiectului** (întâlnirea din 11.12.2026, [notițe](meetings/2026-12-11_project_owner_meeting.md)):
+concentrare pe EGFR, mai multe date și reantrenarea modelului final, care trebuie să depășească modelul liniar simplu.
+Proprietarul a furnizat date noi, care urmează să fie analizate.
+
+**Pașii următori:** o fuziune imagine + date clinice în care imaginea chiar contează, evaluarea cap-coadă pe toți
+pacienții (cu cubul așezat de U-Net), reantrenarea pe datele noi cu accent pe EGFR, un baseline radiomic și hărți
+Grad-CAM pentru modelul de imagine folosit în aplicație.
 
 ---
 
